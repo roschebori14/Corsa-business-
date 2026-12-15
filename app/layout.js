@@ -1,5 +1,6 @@
 import './globals.css';
 import Script from 'next/script';
+import {LanguageProvider} from '@/components/i18n';
 const siteUrl=process.env.APP_URL||'https://corsa-business.vercel.app';
 export const metadata={
  metadataBase:new URL(siteUrl),
@@ -14,5 +15,5 @@ export const metadata={
  appleWebApp:{capable:true,title:'CORSA'}
 };
 export const viewport={themeColor:'#0f766e',width:'device-width',initialScale:1};
-export default function L({children}){return <html lang="en"><body>{children}
-<Script id="sw" strategy="afterInteractive">{`if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')`}</Script></body></html>}
+export default function L({children}){return <html lang="en"><body><LanguageProvider>{children}</LanguageProvider>
+<Script id="sw" strategy="afterInteractive">{`if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')`}</Script></LanguageProvider></body></html>}
