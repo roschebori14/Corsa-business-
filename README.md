@@ -28,8 +28,14 @@ Each business's own customer payment info is a text block on its public page (cu
 - The link allows customers to view, cancel, or reschedule pending/confirmed bookings. Rescheduling rechecks availability and uses the same atomic slot-locking mechanism as new bookings.
 - Customers should keep the management link private. It grants access to that booking only; it is not a full customer login/account system.
 
-## Remaining product work
-Staff profiles, individual weekly availability, a seven-day booking calendar, staff assignment with overlap checks, and customer booking-history retrieval are implemented on the phase-2 branch. Full customer sign-in/accounts across multiple businesses, Web Push delivery, per-business online payment collection, cursor-based directory pagination, custom domains, and deeper French localization remain separate work items. WhatsApp Cloud API is intentionally excluded from the roadmap.
+## Product implementation status
+- Staff profiles, individual weekly availability, a seven-day booking calendar, assignment validation (working hours and overlap checks), and customer booking-history retrieval are implemented.
+- Public directory browsing now uses Firebase keyset pagination for the unfiltered directory. Search/category/location filters still use a filtered index scan and should be upgraded separately for very large directories.
+- Business owners can choose a short, readable public URL based on their business name at `/b/<business-name>`. Previous slugs remain reserved and old links redirect to the current canonical URL.
+- New business slugs are limited to 28 characters. Existing businesses can change their URL from the dashboard profile settings.
+- The customer booking management link remains booking-scoped. Full customer sign-in/accounts across businesses are not implemented yet.
+- Web Push delivery, per-business online payment collection, deeper French localization, automated concurrency/tenant-isolation/AI guardrail integration tests, and error monitoring remain outstanding.
+- WhatsApp Cloud API integration is intentionally excluded at the owner's request.
 
 
 ## Security configuration
