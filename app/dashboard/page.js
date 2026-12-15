@@ -3,7 +3,7 @@ import {useState,useEffect,useCallback} from 'react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
-const TABS=[['Overview','grid'],['Bookings','calendar'],['Services','layers'],['Customers','users'],['Messages','message'],['AI Assistant','spark'],['Profile & Hours','settings'],['Notifications','bell'],['Billing','wallet']];
+const TABS=[['Overview','grid'],['Bookings','calendar'],['Staff & Calendar','users'],['Services','layers'],['Customers','users'],['Messages','message'],['AI Assistant','spark'],['Profile & Hours','settings'],['Notifications','bell'],['Billing','wallet']];
 function Glyph({name}){const paths={grid:'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',calendar:'M7 2v4 M17 2v4 M3 9h18 M5 4h14a2 2 0 0 1 2 2v13H3V6a2 2 0 0 1 2-2z',layers:'m12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',users:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 8v6 M23 11h-6',message:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5z',spark:'m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z M19 14l1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 3.1-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1h-3.6l-.1-.2a1.7 1.7 0 0 0-1.5-1 1.7 1.7 0 0 0-1.5 1l-.1.2H5.4l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2.1-1.8-3.1.1-.1a1.7 1.7 0 0 0 .3-1.9l-.1-.2v-3.6l.2-.1a1.7 1.7 0 0 0 1-1.5 1.7 1.7 0 0 0-1-1.5l-.2-.1 1.8-3.1.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h3.6l.1.2a1.7 1.7 0 0 0 1.5 1 1.7 1.7 0 0 0 1.5-1l.1-.2h3.6l.1.2a1.7 1.7 0 0 0 1.5 1l.2-.1 1.8 3.1-.1.1a1.7 1.7 0 0 0-.3 1.9l.1.2v3.6z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',wallet:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13H3z M3 8h18 M16 14h2'};return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]||paths.grid}/></svg>}
 
 export default function Dash(){
@@ -38,6 +38,7 @@ export default function Dash(){
         {biz.status==='active'&&<>{!billing.active&&<div className="card err"><b>{t('Your subscription is inactive.')}</b> {t('Customers cannot book until you renew. Open Billing to review your plan.')}</div>}
         {tab==='Overview'&&<Overview link={link}/>}
         {tab==='Bookings'&&<Bookings/>}
+        {tab==='Staff & Calendar'&&<StaffCalendar/>}
         {tab==='Services'&&<Services/>}
         {tab==='Customers'&&<Customers/>}
         {tab==='Messages'&&<Messages/>}
@@ -49,6 +50,14 @@ export default function Dash(){
     </main>
     {showTour&&<OwnerQuickTour onDone={()=>{try{localStorage.setItem('corsa-owner-tour-v1','done')}catch{}setShowTour(false)}}/>}
   </div>;
+}
+function StaffCalendar(){
+ const [staff,setStaff]=useState([]),[data,setData]=useState({bookings:[]}),[date,setDate]=useState(today()),[name,setName]=useState(''),[message,setMessage]=useState('');
+ const load=async()=>{const [team,cal]=await Promise.all([api('staff'),api('calendar?date='+date+'&days=7')]);setStaff(team);setData(cal)};
+ useEffect(()=>{load().catch(e=>setMessage(e.message))},[date]);
+ const add=async()=>{try{await api('staff','POST',{name,availability:{mon:{open:'08:00',close:'18:00'},tue:{open:'08:00',close:'18:00'},wed:{open:'08:00',close:'18:00'},thu:{open:'08:00',close:'18:00'},fri:{open:'08:00',close:'18:00'},sat:{open:'08:00',close:'18:00'},sun:{closed:true}}});setName('');await load()}catch(e){setMessage(e.message)}};
+ const assign=async(id,staffId)=>{try{await api('bookings/'+id+'/assign','POST',{staffId});await load()}catch(e){setMessage(e.message)}};
+ return <div style={{display:'grid',gap:16}}><section className="card"><h3>Team members</h3><p className="mut">Add staff profiles for appointment assignment.</p><div className="row"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Staff member name"/><button className="btn" disabled={!name.trim()} onClick={add}>Add staff</button></div>{staff.map(x=><div key={x.id} className="row" style={{justifyContent:'space-between',padding:'9px 0',borderBottom:'1px solid var(--line)'}}><b>{x.name}</b><button className="btn s g" onClick={async()=>{await api('staff/'+x.id,'PUT',{active:!x.active});await load()}}>{x.active?'Deactivate':'Activate'}</button></div>)}</section><section className="card"><div className="row" style={{justifyContent:'space-between',flexWrap:'wrap'}}><div><h3>Weekly calendar</h3><p className="mut">Assign upcoming bookings to active team members.</p></div><input aria-label="Week starting" type="date" value={date} onChange={e=>setDate(e.target.value)}/></div>{Array.from({length:7},(_,i)=>{const d=new Date(date+'T00:00:00');d.setDate(d.getDate()+i);const day=d.toISOString().slice(0,10),rows=data.bookings.filter(b=>b.date===day);return <div key={day} style={{borderTop:'1px solid var(--line)',padding:'10px 0'}}><b>{d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'short'})}</b>{rows.map(b=><div key={b.id} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(110px,180px)',gap:8,marginTop:8,alignItems:'center'}}><span>{b.time} · {b.customerName}<small className="mut" style={{display:'block'}}>{b.serviceName} · {b.status}</small></span><select aria-label={'Assign '+b.customerName} value={b.staffId||''} onChange={e=>assign(b.id,e.target.value)}><option value="">Unassigned</option>{staff.filter(x=>x.active).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>)}{!rows.length&&<p className="mut">No appointments.</p>}</div>})}</section>{message&&<p role="status">{message}</p>}</div>;
 }
 function OwnerQuickTour({onDone}){
  const {t}=useLang();const [left,setLeft]=useState(30),[step,setStep]=useState(0);
