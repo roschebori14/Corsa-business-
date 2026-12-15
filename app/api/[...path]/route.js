@@ -16,6 +16,7 @@ import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
 import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
+import {matchesVerifiedCustomerEmail} from '@/lib/customer-accounts.js';
 import {reportError} from '@/lib/monitoring.js';
 
 export const dynamic='force-dynamic';
@@ -186,7 +187,7 @@ R('GET','customer/bookings','customer',async({user})=>{
   const businesses=await list('businesses'),matches=[];
   const email=String(user.email||'').toLowerCase();
   for(const biz of businesses)for(const booking of await list('bookings/'+biz.id)){
-    if(email&&String(booking.email||'').toLowerCase()===email)matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
+    if(matchesVerifiedCustomerEmail(booking,email))matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
   }
   matches.sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0));
   return J({bookings:matches.slice(0,200),total:matches.length});
