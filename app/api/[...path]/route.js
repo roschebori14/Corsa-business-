@@ -202,6 +202,51 @@ sup('POST','super/businesses/:id',async({p,body,user})=>{
   await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
 
+// ---------- super admin: users, bookings, payments, settings and destructive actions
+sup('GET','super/users',async()=>{
+ const users=await list('users'),businesses=await list('businesses');
+ return J(users.map(u=>{const b=businesses.find(x=>x.id===u.bizId);return {id:u.id,email:u.email,role:u.role,status:u.status||'active',createdAt:u.createdAt||0,bizId:u.bizId||'',businessName:b?.name||'',businessStatus:b?.status||''}}).sort((a,b)=>b.createdAt-a.createdAt));
+});
+sup('POST','super/users/:id',async({p,body,user})=>{
+ const target=await get('users/'+p.id);if(!target)return ERR('User not found',404);
+ if(target.role==='super')return ERR('Super Admin accounts cannot be modified here.',403);
+ if(body.status&&!['active','suspended'].includes(body.status))return ERR('Invalid account status');
+ const patch={};if(body.status)patch.status=body.status;
+ if(body.resetOwnerAccess===true&&target.bizId){const b=await get('businesses/'+target.bizId);if(b)await upd('businesses/'+target.bizId,{status:'suspended'});}
+ await upd('users/'+p.id,patch);await audit(user,'user_update',p.id+' '+JSON.stringify(patch));return J({ok:true});
+});
+sup('GET','super/bookings',async()=>{
+ const tree=(await get('bookings'))||{},businesses=await list('businesses'),rows=[];
+ for(const [bizId,items] of Object.entries(tree))for(const [id,b] of Object.entries(items||{})){const biz=businesses.find(x=>x.id===bizId);rows.push({...b,id:b.id||id,bizId,businessName:biz?.name||'Unknown business'});}
+ return J(rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,2000));
+});
+sup('POST','super/bookings/:id/status',async({p,body,user})=>{
+ const tree=(await get('bookings'))||{};let found=null,bizId='';for(const [bid,items] of Object.entries(tree)){if(items?.[p.id]){found=items[p.id];bizId=bid;break}}
+ if(!found)return ERR('Booking not found',404);if(!['confirmed','cancelled','rejected','completed','pending'].includes(body.status))return ERR('Invalid booking status');
+ await upd('bookings/'+bizId+'/'+p.id,{status:body.status,adminUpdatedAt:Date.now()});if(['cancelled','rejected','completed'].includes(body.status))await del('locks/'+bizId+'/'+found.date+'/'+p.id);
+ await audit(user,'admin_booking_status',p.id+' -> '+body.status);return J({ok:true});
+});
+sup('GET','super/payments',async()=>J((await list('payments')).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,1000).map(p=>({...p,businessName:undefined}))));
+sup('GET','super/settings',async()=>J((await get('platformSettings'))||{maintenance:false,publicRegistration:true,defaultTrialDays:Number(process.env.TRIAL_DAYS||7),monthlyPriceXaf:Number(process.env.PLAN_PRICE_XAF||5000),supportEmail:process.env.SUPPORT_EMAIL||''}));
+sup('POST','super/settings',async({body,user})=>{
+ const current=(await get('platformSettings'))||{};const next={...current};
+ if(typeof body.maintenance==='boolean')next.maintenance=body.maintenance;
+ if(typeof body.publicRegistration==='boolean')next.publicRegistration=body.publicRegistration;
+ if(Number.isInteger(Number(body.defaultTrialDays))&&Number(body.defaultTrialDays)>=0&&Number(body.defaultTrialDays)<=90)next.defaultTrialDays=Number(body.defaultTrialDays);
+ if(Number.isInteger(Number(body.monthlyPriceXaf))&&Number(body.monthlyPriceXaf)>=0&&Number(body.monthlyPriceXaf)<=10000000)next.monthlyPriceXaf=Number(body.monthlyPriceXaf);
+ if(typeof body.supportEmail==='string'&&body.supportEmail.length<=160)next.supportEmail=body.supportEmail;
+ await set('platformSettings',next);await audit(user,'platform_settings_updated',JSON.stringify(next));return J(next);
+});
+sup('DELETE','super/businesses/:id',async({p,body,user})=>{
+ if(body.confirmation!=='DELETE')return ERR('Type DELETE in the confirmation field to permanently remove this business.');
+ const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
+ const uid=b.ownerId;
+ for(const path of ['services','bookings','customers','conversations','notifications','locks','messages'])await del(path+'/'+p.id);
+ await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);
+ if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));}}
+ await audit(user,'business_permanently_deleted',p.id+' '+b.name);return J({ok:true});
+});
+
 // ---------- subscription billing via Fapshi
 owner('POST','billing/checkout',async({biz,body,user})=>{
   if(!fapshiReady())return ERR('Online payment is not configured yet',501);
