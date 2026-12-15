@@ -1,0 +1,46 @@
+'use client';
+import {useState,useEffect,useRef} from 'react';
+import {useParams} from 'next/navigation';
+import {api,xaf,today} from '@/lib/client';
+const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
+export default function Biz(){
+  const {slug}=useParams(); const [b,setB]=useState(null),[nf,setNf]=useState(false);
+  useEffect(()=>{api('public/'+slug).then(setB).catch(()=>setNf(true))},[slug]);
+  if(nf)return <div className="wrap"><h2>Business not found</h2></div>; if(!b)return <p className="wrap">Loading…</p>;
+  return <div><div className="cover" style={b.cover?{backgroundImage:`url(${b.cover})`}:{}}/>
+    <div className="wrap"><div className="row">{b.logo&&<img src={b.logo} height="64" style={{borderRadius:12}}/>}<div><h1>{b.name}</h1><span className="mut">{b.category}</span></div></div>
+    <p>{b.description}</p>{!b.open&&<p className="err">Online booking is currently unavailable.</p>}
+    <div className="card"><h3>Services</h3>{b.services.map(s=><div key={s.id} className="row" style={{justifyContent:'space-between',padding:'6px 0'}}><span><b>{s.name}</b> <span className="mut">{s.duration} min</span></span><b>{xaf(s.price)}</b></div>)}</div>
+    {b.open&&<Book b={b} slug={slug}/>}
+    <div className="grid"><div className="card"><h3>Hours</h3>{Object.entries(DN).map(([k,n])=>{const h=b.hours?.[k];return <div key={k}>{n}: {h&&!h.closed?`${h.open} – ${h.close}`:'Closed'}</div>})}</div>
+    <div className="card"><h3>Contact</h3>{b.address&&<div>📍 {b.address}</div>}{b.phone&&<div>📞 {b.phone}</div>}{b.email&&<div>✉️ {b.email}</div>}{b.policies&&<p className="mut">{b.policies}</p>}</div></div>
+    {b.paymentInfo&&<div className="card"><h3>How to pay</h3><p style={{whiteSpace:'pre-wrap'}}>{b.paymentInfo}</p></div>}
+    {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}</div></div>;
+}
+function Book({b,slug}){
+  const [f,setF]=useState({serviceId:b.services[0]?.id,date:today()}),[sl,setSl]=useState([]),[res,setRes]=useState(null),[err,setErr]=useState('');
+  useEffect(()=>{if(f.serviceId)api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>{setSl(r.slots);setF(x=>({...x,time:''}))})},[f.serviceId,f.date,slug]);
+  const s=k=>e=>setF({...f,[k]:e.target.value});
+  async function go(){setErr('');try{setRes((await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone})).booking)}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
+  if(res)return <div className="card"><h3 className="ok">{res.status==='confirmed'?'Booking confirmed':'Request received'}</h3><p>{res.serviceName} — {res.date} at {res.time}<br/>Reference: <b>{res.ref}</b></p></div>;
+  if(!b.services.length)return null;
+  return <div className="card"><h3>Book an appointment</h3><div className="grid"><div><label>Service</label><select value={f.serviceId} onChange={s('serviceId')}>{b.services.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+    <div><label>Date</label><input type="date" min={today()} value={f.date} onChange={s('date')}/></div></div>
+    <label>Available times</label><div className="row">{sl.map(t=><button key={t} className={'slot'+(f.time===t?' on':'')} onClick={()=>setF({...f,time:t})}>{t}</button>)}{!sl.length&&<span className="mut">No free times on this date.</span>}</div>
+    <div className="grid"><div><label>Your name</label><input onChange={s('name')}/></div><div><label>Phone</label><input onChange={s('phone')}/></div><div><label>Email (optional)</label><input onChange={s('email')}/></div></div>
+    {err&&<p className="err">{err}</p>}<p><button className="btn" disabled={!f.time||!f.name||!f.phone} onClick={go}>Confirm booking</button></p></div>;
+}
+function Chat({slug,name}){
+  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[t,setT]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),end=useRef();
+  useEffect(()=>{cid.current=localStorage.getItem('chat_'+slug)},[slug]);
+  useEffect(()=>{if(!open)return;const g=()=>cid.current&&api(`public/${slug}/chat?conv=${cid.current}`).then(r=>setMs(r.messages)).catch(()=>{});g();const i=setInterval(g,4000);return()=>clearInterval(i)},[open,slug]);
+  useEffect(()=>{end.current?.scrollIntoView()},[ms]);
+  async function send(){if(!t.trim()||busy)return;const m=t;setT('');setBusy(true);setMs(x=>[...x,{from:'customer',text:m}]);
+    try{const r=await api(`public/${slug}/chat`,'POST',{message:m,convId:cid.current});cid.current=r.convId;localStorage.setItem('chat_'+slug,r.convId);
+      const h=await api(`public/${slug}/chat?conv=${r.convId}`);setMs(h.messages)}catch(e){setMs(x=>[...x,{from:'ai',text:e.message}])}setBusy(false)}
+  return <div style={{position:'fixed',right:14,bottom:14,width:open?'min(360px,calc(100vw - 28px))':'auto',zIndex:9}}>
+    {open?<div className="card" style={{boxShadow:'0 8px 30px #0003'}}><div className="row" style={{justifyContent:'space-between'}}><b>💬 {name}</b><button className="btn s g" onClick={()=>setOpen(false)}>×</button></div>
+      <div className="chat">{!ms.length&&<p className="mut">Hi! Ask me about services, prices or book an appointment.</p>}{ms.map((m,i)=><div key={i} className={'m '+m.from}>{m.text}</div>)}<div ref={end}/></div>
+      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={t} onChange={e=>setT(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder="Type a message…"/><button className="btn" onClick={send}>{busy?'…':'Send'}</button></div></div>
+    :<button className="btn" style={{borderRadius:99,padding:'12px 18px'}} onClick={()=>setOpen(true)}>💬 Chat with us</button>}</div>;
+}

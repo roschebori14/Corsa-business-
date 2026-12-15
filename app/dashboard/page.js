@@ -1,0 +1,154 @@
+'use client';
+import {useState,useEffect,useCallback} from 'react';
+import {api,uploadImage,xaf,today} from '@/lib/client';
+const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
+const TABS=['Overview','Bookings','Services','Customers','Messages','AI Assistant','Profile & Hours','Notifications','Billing'];
+
+export default function Dash(){
+  const [d,setD]=useState(null),[tab,setTab]=useState('Overview'),[unread,setUnread]=useState(0);
+  const load=useCallback(async()=>{try{const r=await api('me');if(!r.user||r.user.role!=='owner'){location.href='/login';return}setD(r)}catch{location.href='/login'}},[]);
+  useEffect(()=>{load()},[load]);
+  useEffect(()=>{if(!d)return;const t=()=>api('notifications').then(n=>setUnread(n.filter(x=>!x.read).length)).catch(()=>{});t();const i=setInterval(t,8000);return()=>clearInterval(i)},[d]);
+  if(!d)return <p className="wrap">Loading…</p>;
+  const {biz,billing}=d; const link=`${location.origin}/b/${biz.slug}`;
+  return <div>
+    <div className="row" style={{padding:'10px 14px',background:'#fff',justifyContent:'space-between'}}>
+      <b>{biz.name}</b><span className="row"><a href={link} target="_blank">View my page ↗</a>
+      <button className="btn s g" onClick={async()=>{await api('auth/logout','POST');location.href='/login'}}>Log out</button></span></div>
+    <div className="tabs">{TABS.map(t=><button key={t} className={'tab'+(tab===t?' on':'')} onClick={()=>setTab(t)}>{t}{t==='Notifications'&&unread>0?` (${unread})`:''}</button>)}</div>
+    <div className="wrap">
+      {!billing.active&&<div className="card err"><b>Your subscription is inactive.</b> Customers cannot book until you renew — see Billing.</div>}
+      {tab==='Overview'&&<Overview link={link}/>}
+      {tab==='Bookings'&&<Bookings/>}
+      {tab==='Services'&&<Services/>}
+      {tab==='Customers'&&<Customers/>}
+      {tab==='Messages'&&<Messages/>}
+      {tab==='AI Assistant'&&<AI biz={biz} reload={load} on={d.integrations.ai}/>}
+      {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={d.integrations.cloudinary}/>}
+      {tab==='Notifications'&&<Notifs/>}
+      {tab==='Billing'&&<Billing b={billing} on={d.integrations.fapshi} reload={load}/>}
+    </div></div>;
+}
+function Overview({link}){
+  const [s,setS]=useState(null);useEffect(()=>{api('stats').then(setS)},[]);if(!s)return null;
+  const items=[['Customers',s.customers],['Total bookings',s.bookings],['Upcoming',s.upcoming],['Completed',s.completed],['Cancelled',s.cancelled],['Pending requests',s.pending],['Revenue (confirmed)',xaf(s.revenue)],['Unread chats',s.unreadMessages],['Need attention',s.needsAttention],['Booked by AI',s.aiBookings]];
+  return <><div className="card"><b>Your public link:</b> <a href={link}>{link}</a></div><div className="grid">{items.map(([k,v])=><div className="card stat" key={k}><b>{v}</b><span>{k}</span></div>)}</div></>;
+}
+function Bookings(){
+  const [bs,setBs]=useState([]),[f,setF]=useState('all'),[msg,setMsg]=useState(''),[add,setAdd]=useState(false);
+  const load=()=>api('bookings').then(setBs);useEffect(()=>{load()},[]);
+  const st=async(id,status)=>{setMsg('');try{await api(`bookings/${id}/status`,'POST',{status});load()}catch(e){setMsg(e.message)}};
+  const mv=async b=>{const date=prompt('New date (YYYY-MM-DD)',b.date);if(!date)return;const time=prompt('New time (HH:MM)',b.time);if(!time)return;
+    try{await api(`bookings/${b.id}/reschedule`,'POST',{date,time});load()}catch(e){setMsg(e.message)}};
+  const shown=bs.filter(b=>f==='all'||b.status===f);
+  return <div className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>Bookings</h3><span className="row">
+    <select style={{width:'auto'}} value={f} onChange={e=>setF(e.target.value)}>{['all','pending','confirmed','completed','cancelled','rejected'].map(x=><option key={x}>{x}</option>)}</select>
+    <button className="btn s" onClick={()=>setAdd(!add)}>+ Manual booking</button></span></div>
+    {add&&<Manual done={()=>{setAdd(false);load()}}/>}{msg&&<p className="err">{msg}</p>}
+    <div style={{overflowX:'auto'}}><table><thead><tr><th>When</th><th>Customer</th><th>Service</th><th>Status</th><th></th></tr></thead><tbody>
+    {shown.map(b=><tr key={b.id}><td>{b.date}<br/>{b.time}</td><td>{b.customerName}<br/><span className="mut">{b.phone}</span></td><td>{b.serviceName}<br/><span className="mut">{xaf(b.price)} · {b.source}</span></td>
+      <td><span className={'pill '+b.status}>{b.status}</span></td><td><div className="row">
+      {b.status==='pending'&&<><button className="btn s" onClick={()=>st(b.id,'confirmed')}>Accept</button><button className="btn s d" onClick={()=>st(b.id,'rejected')}>Reject</button></>}
+      {b.status==='confirmed'&&<><button className="btn s" onClick={()=>st(b.id,'completed')}>Done</button><button className="btn s g" onClick={()=>mv(b)}>Move</button><button className="btn s d" onClick={()=>confirm('Cancel booking?')&&st(b.id,'cancelled')}>Cancel</button></>}
+      </div></td></tr>)}</tbody></table>{!shown.length&&<p className="mut">No bookings.</p>}</div></div>;
+}
+function Manual({done}){
+  const [sv,setSv]=useState([]),[f,setF]=useState({date:today()}),[sl,setSl]=useState([]),[err,setErr]=useState('');
+  useEffect(()=>{api('services').then(s=>{setSv(s);if(s[0])setF(x=>({...x,serviceId:s[0].id}))})},[]);
+  useEffect(()=>{if(f.serviceId&&f.date)api(`slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))},[f.serviceId,f.date]);
+  const s=k=>e=>setF({...f,[k]:e.target.value});
+  return <div className="card" style={{background:'#f8fafc'}}><div className="grid">
+    <div><label>Service</label><select value={f.serviceId||''} onChange={s('serviceId')}>{sv.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+    <div><label>Date</label><input type="date" value={f.date} onChange={s('date')}/></div>
+    <div><label>Time</label><select value={f.time||''} onChange={s('time')}><option value="">—</option>{sl.map(t=><option key={t}>{t}</option>)}</select></div>
+    <div><label>Name</label><input onChange={s('name')}/></div><div><label>Phone</label><input onChange={s('phone')}/></div></div>
+    {err&&<p className="err">{err}</p>}<p><button className="btn" onClick={async()=>{try{await api('bookings','POST',{...f,customerName:f.name});done()}catch(e){setErr(e.message)}}}>Create</button></p></div>;
+}
+function Services(){
+  const [l,setL]=useState([]),[f,setF]=useState({name:'',price:'',duration:30,description:''});
+  const load=()=>api('services').then(setL);useEffect(()=>{load()},[]);
+  return <div className="card"><h3>Services & pricing</h3>
+    <table><tbody>{l.map(s=><tr key={s.id}><td><b>{s.name}</b><br/><span className="mut">{s.description}</span></td><td>{xaf(s.price)}</td><td>{s.duration} min</td>
+      <td><button className="btn s d" onClick={async()=>{await api('services/'+s.id,'DELETE');load()}}>Delete</button></td></tr>)}</tbody></table>
+    <h4>Add service</h4><div className="grid"><div><label>Name</label><input value={f.name} onChange={e=>setF({...f,name:e.target.value})}/></div>
+    <div><label>Price (XAF)</label><input type="number" value={f.price} onChange={e=>setF({...f,price:e.target.value})}/></div>
+    <div><label>Duration (min)</label><input type="number" value={f.duration} onChange={e=>setF({...f,duration:e.target.value})}/></div></div>
+    <label>Description</label><input value={f.description} onChange={e=>setF({...f,description:e.target.value})}/>
+    <p><button className="btn" onClick={async()=>{try{await api('services','POST',f);setF({name:'',price:'',duration:30,description:''});load()}catch(e){alert(e.message)}}}>Add</button></p></div>;
+}
+function Customers(){
+  const [l,setL]=useState([]),[q,setQ]=useState('');const load=()=>api('customers').then(setL);useEffect(()=>{load()},[]);
+  const shown=l.filter(c=>(c.name+c.phone+(c.email||'')).toLowerCase().includes(q.toLowerCase()));
+  return <div className="card"><h3>Customers</h3><input placeholder="Search…" value={q} onChange={e=>setQ(e.target.value)}/>
+    <table><tbody>{shown.map(c=><tr key={c.key}><td><b>{c.name}</b><br/><span className="mut">{c.phone} {c.email}</span></td><td>{c.bookings} bookings</td>
+    <td><input defaultValue={c.notes} placeholder="Notes" onBlur={e=>api('customers/'+c.key,'PUT',{notes:e.target.value,status:c.status})}/></td></tr>)}</tbody></table>{!shown.length&&<p className="mut">No customers yet.</p>}</div>;
+}
+function Messages(){
+  const [cs,setCs]=useState([]),[cur,setCur]=useState(null),[ms,setMs]=useState([]),[t,setT]=useState('');
+  const loadC=()=>api('conversations').then(setCs);
+  useEffect(()=>{loadC();const i=setInterval(loadC,5000);return()=>clearInterval(i)},[]);
+  useEffect(()=>{if(!cur)return;const g=()=>api('conversations/'+cur.id).then(setMs);g();const i=setInterval(g,4000);return()=>clearInterval(i)},[cur?.id]);
+  const c=cs.find(x=>x.id===cur?.id)||cur;
+  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))'}}>
+    <div className="card"><h3>Conversations</h3>{cs.map(x=><div key={x.id} onClick={()=>setCur(x)} style={{cursor:'pointer',padding:'8px 0',borderBottom:'1px solid var(--line)'}}>
+      <b>{x.customerName}</b> {x.needsAttention&&<span className="pill pending">needs you</span>} {x.unread>0&&<span className="pill confirmed">{x.unread}</span>} <span className="pill">{x.mode}</span><br/><span className="mut">{x.lastText}</span></div>)}
+      {!cs.length&&<p className="mut">No conversations yet.</p>}</div>
+    {c&&<div className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{c.customerName}</h3>
+      <button className="btn s g" onClick={async()=>{await api(`conversations/${c.id}/mode`,'POST',{mode:c.mode==='ai'?'human':'ai'});loadC()}}>{c.mode==='ai'?'Take over (pause AI)':'Hand back to AI'}</button></div>
+      <div className="chat">{ms.map(m=><div key={m.id} className={'m '+m.from}>{m.text}</div>)}</div>
+      <div className="row" style={{marginTop:8}}><input style={{flex:1}} value={t} onChange={e=>setT(e.target.value)} placeholder="Reply manually…"/>
+      <button className="btn" onClick={async()=>{if(!t.trim())return;await api(`conversations/${c.id}/reply`,'POST',{text:t});setT('');loadC()}}>Send</button></div></div>}</div>;
+}
+function AI({biz,reload,on}){
+  const [a,setA]=useState({enabled:true,name:'',style:'',language:'',info:'',rules:'',questions:'',faqs:[],...biz.ai}),[ok,setOk]=useState('');
+  const s=k=>e=>setA({...a,[k]:e.target.value}),fq=(i,k,v)=>setA({...a,faqs:a.faqs.map((f,j)=>j===i?{...f,[k]:v}:f)});
+  return <div className="card"><h3>AI Assistant</h3>{!on&&<p className="err">Central AI key (GEMINI_API_KEY) not configured: only your manual FAQ answers will work; other questions are escalated to you.</p>}
+    <label><input type="checkbox" style={{width:'auto'}} checked={a.enabled} onChange={e=>setA({...a,enabled:e.target.checked})}/> Assistant enabled</label>
+    <div className="grid"><div><label>Assistant name</label><input value={a.name} onChange={s('name')}/></div><div><label>Language (blank = customer's)</label><input value={a.language} onChange={s('language')}/></div></div>
+    <label>Personality & style</label><input value={a.style} onChange={s('style')}/>
+    <label>Business knowledge (anything the AI may tell customers)</label><textarea value={a.info} onChange={s('info')}/>
+    <label>Booking, cancellation & rescheduling rules</label><textarea value={a.rules} onChange={s('rules')}/>
+    <label>Questions to ask when booking</label><input value={a.questions} onChange={s('questions')}/>
+    <h4>Manual answers (FAQ) — used first, no AI</h4>
+    {a.faqs.map((f,i)=><div className="card" key={i} style={{background:'#f8fafc'}}><label>Question</label><input value={f.q} onChange={e=>fq(i,'q',e.target.value)}/><label>Trigger keywords (comma separated)</label><input value={f.keywords} onChange={e=>fq(i,'keywords',e.target.value)}/>
+      <label>Answer</label><textarea value={f.a} onChange={e=>fq(i,'a',e.target.value)}/><button className="btn s d" onClick={()=>setA({...a,faqs:a.faqs.filter((_,j)=>j!==i)})}>Remove</button></div>)}
+    <button className="btn s g" onClick={()=>setA({...a,faqs:[...a.faqs,{q:'',keywords:'',a:''}]})}>+ Add FAQ</button>
+    <p><button className="btn" onClick={async()=>{await api('biz','PUT',{ai:a});setOk('Saved');reload()}}>Save</button> <span className="ok">{ok}</span></p></div>;
+}
+function Profile({biz,reload,cloud}){
+  const [p,setP]=useState({...biz,hours:biz.hours||{},breaks:biz.breaks||[],closedDates:biz.closedDates||[]}),[ok,setOk]=useState('');
+  const s=k=>e=>setP({...p,[k]:e.target.value}),h=(d,k,v)=>setP({...p,hours:{...p.hours,[d]:{...p.hours[d],[k]:v}}});
+  const up=k=>async e=>{try{const u=await uploadImage(e.target.files[0],biz.id);setP(x=>({...x,[k]:u}))}catch(x){alert(x.message)}};
+  return <div className="card"><h3>Business profile</h3>
+    <div className="grid"><div><label>Business name</label><input value={p.name||''} onChange={s('name')}/></div><div><label>Category</label><input value={p.category||''} onChange={s('category')}/></div>
+    <div><label>Phone / WhatsApp</label><input value={p.phone||''} onChange={s('phone')}/></div><div><label>Contact email</label><input value={p.email||''} onChange={s('email')}/></div></div>
+    <label>Address</label><input value={p.address||''} onChange={s('address')}/><label>Payment details shown to customers (MoMo / Orange numbers, instructions)</label><textarea value={p.paymentInfo||''} onChange={s('paymentInfo')}/><label>Description</label><textarea value={p.description||''} onChange={s('description')}/><label>Policies</label><textarea value={p.policies||''} onChange={s('policies')}/>
+    <div className="grid"><div><label>Logo {!cloud&&'(Cloudinary not configured)'}</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('logo')}/>{p.logo&&<img src={p.logo} height="50"/>}</div>
+    <div><label>Cover image</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('cover')}/>{p.cover&&<img src={p.cover} height="50"/>}</div></div>
+    <h4>Opening hours</h4>{DAYS.map(([k,n])=>{const x=p.hours[k]||{};return <div className="row" key={k} style={{marginBottom:4}}><span style={{width:90}}>{n}</span>
+      <input type="time" style={{width:120}} value={x.open||''} onChange={e=>h(k,'open',e.target.value)}/><input type="time" style={{width:120}} value={x.close||''} onChange={e=>h(k,'close',e.target.value)}/>
+      <label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!x.closed} onChange={e=>h(k,'closed',e.target.checked)}/> closed</label></div>})}
+    <h4>Breaks (apply every day)</h4>{p.breaks.map((b,i)=><div className="row" key={i}><input type="time" style={{width:120}} value={b.start} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,start:e.target.value}:x)})}/>
+      <input type="time" style={{width:120}} value={b.end} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,end:e.target.value}:x)})}/><button className="btn s d" onClick={()=>setP({...p,breaks:p.breaks.filter((_,j)=>j!==i)})}>×</button></div>)}
+    <button className="btn s g" onClick={()=>setP({...p,breaks:[...p.breaks,{start:'12:00',end:'13:00'}]})}>+ Break</button>
+    <label>Holidays / unavailable dates (comma separated, YYYY-MM-DD)</label><input value={p.closedDates.join(',')} onChange={e=>setP({...p,closedDates:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/>
+    <div className="grid"><div><label>Slot interval (minutes)</label><input type="number" value={p.slotStep||30} onChange={e=>setP({...p,slotStep:Number(e.target.value)})}/></div>
+    <div><label>New bookings</label><select value={p.autoApprove===false?'manual':'auto'} onChange={e=>setP({...p,autoApprove:e.target.value==='auto'})}><option value="auto">Approve automatically</option><option value="manual">I approve manually</option></select></div>
+    <div><label>Email alerts</label><select value={p.notifyEmail===false?'no':'yes'} onChange={e=>setP({...p,notifyEmail:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div></div>
+    <p><button className="btn" onClick={async()=>{const {id,slug,ai,...rest}=p;await api('biz','PUT',rest);setOk('Saved');reload()}}>Save</button> <span className="ok">{ok}</span></p></div>;
+}
+function Notifs(){
+  const [l,setL]=useState([]);useEffect(()=>{api('notifications').then(x=>{setL(x);api('notifications/read','POST')})},[]);
+  return <div className="card"><h3>Notifications</h3>{l.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}{!l.length&&<p className="mut">Nothing yet.</p>}</div>;
+}
+function Billing({b,on,reload}){
+  const [m,setM]=useState(1),[msg,setMsg]=useState(''),d=t=>t?new Date(t).toLocaleDateString():'—';
+  useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){setMsg('Checking your payment…');
+    api('billing/verify','POST').then(r=>{setMsg(r.status==='SUCCESSFUL'?'Payment received. Subscription extended!':r.status==='PENDING'||r.status==='CREATED'?'Payment still pending. Refresh in a moment.':'Payment status: '+r.status);reload()}).catch(()=>setMsg(''))}},[]);
+  async function pay(){try{location.href=(await api('billing/checkout','POST',{months:m})).link}catch(e){setMsg(e.message)}}
+  return <div className="card"><h3>Subscription</h3><p>Plan: <b>{xaf(b.price)} / month</b></p><p>Status: <b className={b.active?'ok':'err'}>{b.active?'Active':'Inactive'}</b></p>
+    <p>Free trial ends: {d(b.trialEndsAt)}<br/>Paid until: {d(b.paidUntil)}</p>
+    {on?<div className="row"><select style={{width:'auto'}} value={m} onChange={e=>setM(Number(e.target.value))}>{[1,3,6,12].map(x=><option key={x} value={x}>{x} month{x>1?'s':''} — {xaf(b.price*x)}</option>)}</select><button className="btn" onClick={pay}>Pay with Mobile Money (Fapshi)</button></div>
+    :<><h4>How to pay</h4><p>{b.instructions}</p></>}
+    {msg&&<p className="ok">{msg}</p>}</div>;
+}
