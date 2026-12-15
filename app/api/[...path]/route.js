@@ -47,12 +47,13 @@ const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover
 
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
-R('POST','upload-sign-public',null,async({body,ip})=>{
+R('POST','upload-sign-public',null,async({ip})=>{
   if(await limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
-  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env;if(!c||!k||!s)return ERR('Logo upload is temporarily unavailable.',501);
-  const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex');return J({cloud:c,key:k,ts,folder,sig});
+  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
+  if(!c||!k||!s||!p)return ERR('Secure image uploads are not configured. Contact CORSA support.',501);
+  const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),params=`folder=${folder}&timestamp=${ts}&upload_preset=${p}`,sig=crypto.createHash('sha1').update(params+s).digest('hex');
+  return J({cloud:c,key:k,ts,folder,preset:p,sig,resourceType:'image'});
 });
-
 
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
@@ -272,10 +273,12 @@ owner('POST','notifications/read',async({biz})=>{
   const ns=await list(`notifications/${biz.id}`); const u={}; ns.filter(n=>!n.read).forEach(n=>u[n.id+'/read']=true);
   if(Object.keys(u).length)await upd(`notifications/${biz.id}`,u); return J({ok:true});
 });
-owner('POST','upload-sign',async({body})=>{
-  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env; if(!c||!k||!s)return ERR('Cloudinary not configured',501);
-  const ts=Math.floor(Date.now()/1000),folder='corsa/'+(body.folder||'misc').replace(/[^a-z0-9_-]/gi,'');
-  const sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex'); return J({cloud:c,key:k,ts,folder,sig});
+owner('POST','upload-sign',async({biz,ip})=>{
+  if(await limited('owner-upload:'+ip+':'+biz.id,20,600000))return ERR('Too many uploads. Try again later.',429);
+  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
+  if(!c||!k||!s||!p)return ERR('Secure image uploads are not configured.',501);
+  const folder='corsa/'+biz.id+'/images',ts=Math.floor(Date.now()/1000),params=`folder=${folder}&timestamp=${ts}&upload_preset=${p}`,sig=crypto.createHash('sha1').update(params+s).digest('hex');
+  return J({cloud:c,key:k,ts,folder,preset:p,sig,resourceType:'image'});
 });
 
 // ---------- super admin
