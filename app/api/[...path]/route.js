@@ -164,7 +164,7 @@ R('POST','customer/register',null,async({body,ip})=>{
 R('POST','customer/resend-verification',null,async({body,ip})=>{
   if(await limited('customer-verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
   const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
-  if(u&&u.emailVerified!==true){const sent=await sendActionLink(email,id,'customer-verify');return J({ok:true,emailSent:!!sent.ok});}
+  if(u&&u.emailVerified!==true)await sendActionLink(email,id,'customer-verify');
   return J({ok:true});
 });
 R('POST','customer/login',null,async({body,ip})=>{
