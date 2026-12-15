@@ -21,15 +21,25 @@ Next.js 16 + Firebase Realtime Database (server-side via firebase-admin) + Cloud
 
 ## Fapshi billing
 Business clicks Pay -> /api/billing/checkout creates a Fapshi payment link (amount = price x months) -> after payment Fapshi redirects to /dashboard?paid=1 and/or calls the webhook `APP_URL/api/fapshi/webhook` (set it in your Fapshi dashboard). The server never trusts the webhook body: it re-reads the status from Fapshi and extends `paidUntil` exactly once. Super admin '+1 month paid' stays as a manual fallback.
-Each business's own customer payment info is a text block on its public page (customers pay the business directly, manually).
+Businesses can optionally connect their own Fapshi payment credentials for customer booking payments. Credentials are encrypted at rest; the server rechecks transaction status and applies successful payments idempotently.
 
 ## Staff scheduling\n- Owners can create, edit, deactivate and remove staff profiles. Each staff member has weekly working hours.\n- The owner dashboard includes a seven-day booking calendar and staff assignment controls. Assignments are rejected when the staff member is inactive, outside their working hours, or already has an overlapping pending/confirmed booking.\n- Staff records and assignments are scoped to the owning business.\n\n## Customer booking management
 - After booking, customers receive a private, high-entropy management link. Its token is stored only as a SHA-256 hash and expires after 180 days.
 - The link allows customers to view, cancel, or reschedule pending/confirmed bookings. Rescheduling rechecks availability and uses the same atomic slot-locking mechanism as new bookings.
-- Customers should keep the management link private. It grants access to that booking only; it is not a full customer login/account system.
+- Customers should keep the management link private. It grants access to that booking only. Separate customer accounts use verified email sign-in and can retrieve matching booking history across businesses; phone-only matching is excluded until phone ownership can be verified.
 
-## Remaining product work
-Staff profiles, individual weekly availability, a seven-day booking calendar, staff assignment with overlap checks, and customer booking-history retrieval are implemented on the phase-2 branch. Full customer sign-in/accounts across multiple businesses, Web Push delivery, per-business online payment collection, cursor-based directory pagination, custom domains, and deeper French localization remain separate work items. WhatsApp Cloud API is intentionally excluded from the roadmap.
+## Product implementation status
+- Staff profiles, individual weekly availability, a seven-day booking calendar, assignment validation (working hours and overlap checks), and customer booking-history retrieval are implemented.
+- Public directory browsing now uses Firebase keyset pagination for the unfiltered directory. Search/category/location filters still use a filtered index scan and should be upgraded separately for very large directories.
+- Business owners can choose a short, readable public URL based on their business name at `/b/<business-name>`. Previous slugs remain reserved and old links redirect to the current canonical URL.
+- New business slugs are limited to 28 characters. Existing businesses can change their URL from the dashboard profile settings.
+- The customer booking management link remains booking-scoped; the separate customer account system provides verified-email cross-business history.
+- Customer accounts now use separate signed sessions and verified email addresses; customers can view matching booking history across businesses. Phone-only matching is intentionally excluded until phone ownership can be verified.
+- Filtered directory search uses normalized token indexes for business, category and location terms, with stable cursor pagination.
+- Browser Web Push uses VAPID subscriptions and an existing service worker; delivery is automatic for stored business notifications when VAPID keys are configured.
+- Businesses can connect their own Fapshi Initiate Pay service. Credentials are encrypted at rest with `BUSINESS_PAYMENT_ENCRYPTION_KEY`; payment status is independently re-queried from Fapshi and applied idempotently to the booking.
+- API exceptions can be sent to an optional HTTPS monitoring webhook with request payloads and credentials excluded.
+- WhatsApp Cloud API integration is intentionally excluded at the owner's request.
 
 
 ## Security configuration
@@ -42,6 +52,8 @@ Staff profiles, individual weekly availability, a seven-day booking calendar, st
 ## External operations still requiring setup
 - Configure the Cloudinary upload preset described above.
 - Confirm Resend delivery with a real recipient on the verified sender domain.
+- Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` for browser push delivery.
+- Configure `BUSINESS_PAYMENT_ENCRYPTION_KEY` before businesses can store their Fapshi service credentials. Each business must create its own Fapshi service and test in Sandbox before switching to Live.
 - Configure and test scheduled Firebase backups using a protected external storage destination.
-- Add an error-monitoring DSN if a hosted monitoring provider is selected.
+- Optional server error monitoring is available through an HTTPS webhook (`ERROR_MONITORING_WEBHOOK`). Events contain sanitized error metadata only, not request bodies, cookies or credentials.
 - Run a small Fapshi live payment only with an authorized test transaction and verify the receipt and paid-through date.
