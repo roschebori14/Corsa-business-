@@ -182,10 +182,11 @@ owner('POST','billing/verify',async({biz})=>{
   if(!biz.lastTransId)return J({status:'NONE'});
   try{return J(await applyPayment(biz.lastTransId,biz.id))}catch{return J({status:'PENDING'})}
 });
-R('POST','fapshi/webhook',null,async({body})=>{
+const fapshiHook=async({body})=>{
   const id=body?.transId; if(!id||typeof id!=='string')return J({ok:true});
   try{await applyPayment(id)}catch(e){console.error(e)} return J({ok:true});
-});
+};
+R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshiHook);
 R('GET','cron/reminders',null,async({req})=>{
   if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
   const n=nowLocal(),tm=new Date(Date.now()+(Number(process.env.TZ_OFFSET_MIN||60)+1440)*60000).toISOString().slice(0,10); let sent=0;
