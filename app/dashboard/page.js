@@ -48,8 +48,8 @@ export default function Dash(){
     </main>
   </div>;
 }
-function Overview({
-  const {t}=useLang();link}){
+function Overview({link}){
+  const {t}=useLang();
   const [s,setS]=useState(null);useEffect(()=>{api('stats').then(setS)},[]);if(!s)return null;
   const items=[['Customers',s.customers],['Total bookings',s.bookings],['Upcoming',s.upcoming],['Completed',s.completed],['Cancelled',s.cancelled],['Pending requests',s.pending],['Revenue (confirmed)',xaf(s.revenue)],['Unread chats',s.unreadMessages],['Need attention',s.needsAttention],['Booked by AI',s.aiBookings]];
   return <><div className="card"><b>{t('Your public link:')}</b> <a href={link}>{link}</a></div><div className="grid">{items.map(([k,v])=><div className="card stat" key={k}><b>{v}</b><span>{t(k)}</span></div>)}</div></>;
@@ -73,8 +73,8 @@ function Bookings(){
       {b.status==='confirmed'&&<><button className="btn s" onClick={()=>st(b.id,'completed')}>{t('Done')}</button><button className="btn s g" onClick={()=>mv(b)}>{t('Move')}</button><button className="btn s d" onClick={()=>confirm('Cancel booking?')&&st(b.id,'cancelled')}>{t('Cancel')}</button></>}
       </div></td></tr>)}</tbody></table>{!shown.length&&<p className="mut">No bookings.</p>}</div></div>;
 }
-function Manual({
-  const {t}=useLang();done}){
+function Manual({done}){
+  const {t}=useLang();
   const [sv,setSv]=useState([]),[f,setF]=useState({date:today()}),[sl,setSl]=useState([]),[err,setErr]=useState('');
   useEffect(()=>{api('services').then(s=>{setSv(s);if(s[0])setF(x=>({...x,serviceId:s[0].id}))})},[]);
   useEffect(()=>{if(f.serviceId&&f.date)api(`slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))},[f.serviceId,f.date]);
@@ -124,8 +124,8 @@ function Messages(){
       <div className="row" style={{marginTop:8}}><input style={{flex:1}} value={t} onChange={e=>setT(e.target.value)} placeholder={t('Reply manually…')}/>
       <button className="btn" onClick={async()=>{if(!t.trim())return;await api(`conversations/${c.id}/reply`,'POST',{text:t});setT('');loadC()}}>{t('Send')}</button></div></div>}</div>;
 }
-function AI({
-  const {t}=useLang();biz,reload,on}){
+function AI({biz,reload,on}){
+  const {t}=useLang();
   const [a,setA]=useState({enabled:true,name:'',style:'',language:'',info:'',rules:'',questions:'',faqs:[],...biz.ai}),[ok,setOk]=useState('');
   const s=k=>e=>setA({...a,[k]:e.target.value}),fq=(i,k,v)=>setA({...a,faqs:a.faqs.map((f,j)=>j===i?{...f,[k]:v}:f)});
   return <div className="card"><h3>{t('AI Assistant')}</h3>{!on&&<p className="err">Central AI key (GEMINI_API_KEY) not configured: only your manual FAQ answers will work; other questions are escalated to you.</p>}
@@ -141,8 +141,8 @@ function AI({
     <button className="btn s g" onClick={()=>setA({...a,faqs:[...a.faqs,{q:'',keywords:'',a:''}]})}>+ Add FAQ</button>
     <p><button className="btn" onClick={async()=>{await api('biz','PUT',{ai:a});setOk('Saved');reload()}}>{t('Save')}</button> <span className="ok">{ok}</span></p></div>;
 }
-function Profile({
-  const {t}=useLang();biz,reload,cloud}){
+function Profile({biz,reload,cloud}){
+  const {t}=useLang();
   const [p,setP]=useState({...biz,hours:biz.hours||{},breaks:biz.breaks||[],closedDates:biz.closedDates||[]}),[ok,setOk]=useState('');
   const s=k=>e=>setP({...p,[k]:e.target.value}),h=(d,k,v)=>setP({...p,hours:{...p.hours,[d]:{...p.hours[d],[k]:v}}});
   const up=k=>async e=>{try{const u=await uploadImage(e.target.files[0],biz.id);setP(x=>({...x,[k]:u}))}catch(x){alert(x.message)}};
@@ -169,8 +169,8 @@ function Notifs(){
   const [l,setL]=useState([]);useEffect(()=>{api('notifications').then(x=>{setL(x);api('notifications/read','POST')})},[]);
   return <div className="card"><h3>{t('Notifications')}</h3>{l.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}{!l.length&&<p className="mut">Nothing yet.</p>}</div>;
 }
-function Billing({
-  const {t}=useLang();b,on,reload}){
+function Billing({b,on,reload}){
+  const {t}=useLang();
   const [m,setM]=useState(1),[msg,setMsg]=useState(''),d=t=>t?new Date(t).toLocaleDateString():'—';
   useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){setMsg('Checking your payment…');
     api('billing/verify','POST').then(r=>{setMsg(r.status==='SUCCESSFUL'?'Payment received. Subscription extended!':r.status==='PENDING'||r.status==='CREATED'?'Payment still pending. Refresh in a moment.':'Payment status: '+r.status);reload()}).catch(()=>setMsg(''))}},[]);
