@@ -95,7 +95,7 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
     if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
     else await notify(b,'message',`New chat from ${conv.customerName}`,text);
   }
-  await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,reply});
+  await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply});
 });
 
 // ---------- owner
