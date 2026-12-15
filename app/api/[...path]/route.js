@@ -142,7 +142,7 @@ R('GET','me',null,async({user})=>{
 R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1)),limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  const indexed=await list('directory');
+  let indexed=await list('directory');if(!indexed.length){for(const biz of await list('businesses'))if(biz.status==='active')await syncDirectory(biz);indexed=await list('directory');}
   const businesses=indexed.filter(b=>(!query||String(b.searchText||'').includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location)));
   businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
   const total=businesses.length,items=businesses.slice((page-1)*limit,page*limit).map(b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0}));
