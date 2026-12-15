@@ -40,6 +40,11 @@ async function audit(u,action,detail){
     return Object.fromEntries(kept);
   });
 }
+async function syncDirectory(biz){
+  if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id)await del('directory/'+biz.id);return;}
+  const row={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address,...Object.values(biz.socials||{})].join(' ').toLowerCase()};
+  await set('directory/'+biz.id,row);
+}
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
@@ -135,16 +140,10 @@ R('GET','me',null,async({user})=>{
 
 // ---------- public business directory
 R('GET','public/directory',null,async({q})=>{
-  const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100);
-  const category=String(q.get('category')||'').trim().toLowerCase().slice(0,80);
-  const location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
-  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1));
-  const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  let businesses=(await list('businesses')).filter(b=>b.status==='active'&&b.slug&&b.name);
-  businesses=businesses.filter(b=>{
-    const hay=[b.name,b.description,b.category,b.address,...Object.values(b.socials||{})].join(' ').toLowerCase();
-    return (!query||hay.includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location));
-  });
+  const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
+  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1)),limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
+  const indexed=await list('directory');
+  const businesses=indexed.filter(b=>(!query||String(b.searchText||'').includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location)));
   businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
   const total=businesses.length,items=businesses.slice((page-1)*limit,page*limit).map(b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0}));
   return J({items,total,page,limit,pages:Math.ceil(total/limit)});
@@ -238,7 +237,7 @@ owner('PUT','biz',async({biz,body,user})=>{
   if('closedDates' in body&&(!Array.isArray(body.closedDates)||body.closedDates.some(x=>!/^\d{4}-\d{2}-\d{2}$/.test(x)||Number.isNaN(Date.parse(x+'T00:00:00Z'))||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)))return ERR('Unavailable dates must use YYYY-MM-DD.');
   const patch={}; for(const k of ok)if(k in body)patch[k]=body[k];
   if(patch.ai){const a=patch.ai;patch.ai={enabled:a.enabled!==false,name:String(a.name||'Assistant').slice(0,40),style:String(a.style||'').slice(0,500),language:String(a.language||'').slice(0,40),info:String(a.info||'').slice(0,6000),rules:String(a.rules||'').slice(0,3000),questions:String(a.questions||'').slice(0,500),faqs:(a.faqs||[]).slice(0,60).map(f=>({q:String(f.q||'').slice(0,300),a:String(f.a||'').slice(0,1500),keywords:String(f.keywords||'').slice(0,300)}))}}
-  await upd(`businesses/${biz.id}`,patch); await audit(user,'biz_update',biz.id); return J({ok:true});
+  await upd(`businesses/${biz.id}`,patch);await syncDirectory({...biz,...patch}); await audit(user,'biz_update',biz.id); return J({ok:true});
 });
 owner('GET','services',async({biz})=>J(await list(`services/${biz.id}`)));
 owner('POST','services',async({biz,body})=>{
@@ -306,7 +305,7 @@ sup('POST','super/businesses/:id',async({p,body,user})=>{
   if(body.addTrialDays!==undefined){const days=Number(body.addTrialDays);if(!Number.isInteger(days)||days<1||days>365)return ERR('Trial extension must be between 1 and 365 days.');patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+days*DAY;}
   for(const k of ['name','category','description','address','phone','email','ownerName'])if(typeof body[k]==='string'&&body[k].length<=(k==='description'?1500: k==='address'?240:160))patch[k]=body[k].trim();
   if(body.setPaidUntil!==undefined&&Number.isFinite(Number(body.setPaidUntil)))patch.paidUntil=Math.max(0,Number(body.setPaidUntil));
-  await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
+  await upd(`businesses/${p.id}`,patch);await syncDirectory({...b,...patch}); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
 
 // ---------- super admin: users, bookings, payments, settings and destructive actions
