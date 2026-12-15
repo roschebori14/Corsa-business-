@@ -12,6 +12,7 @@ import {applyPayment} from '@/lib/billing';
 import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
 import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
+import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
@@ -216,12 +217,8 @@ R('GET','public/directory',null,async({q})=>{
   const businesses=[];
   for(const id of candidateIds){const b=await get('directory/'+id);if(b&&(!categoryKey||b.categoryKey===categoryKey)&&queryTokens.every(t=>(b.searchTokens||[]).includes(t))&&locationTokens.every(t=>(b.locationTokens||[]).includes(t)))businesses.push(b);}
   businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
-  const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
-  const validCursor=parts.length===3&&/^[01]$/.test(parts[0])&&/^\\d+$/.test(parts[1])&&/^[\\w-]{1,60}$/.test(parts[2]);
-  const remaining=!validCursor?businesses:businesses.filter(b=>{
-    const v=Number(b.verified===true),created=Number(b.createdAt)||0,cv=Number(parts[0]),cc=Number(parts[1]);
-    return v<cv||(v===cv&&(created<cc||(created===cc&&String(b.id)<parts[2])));
-  });
+  const cursor=String(q.get('cursor')||'');
+  const remaining=cursor?businesses.filter(b=>isAfterDirectoryCursor(b,cursor)):businesses;
   const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
   return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(Number(last.verified===true))+'~'+String(last.createdAt)+'~'+last.id:null});
 });
