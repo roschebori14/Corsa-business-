@@ -35,6 +35,7 @@ R('POST','upload-sign-public',null,async({body,ip})=>{
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
   if(limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
+  const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
   if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
   if(businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
@@ -42,7 +43,7 @@ R('POST','auth/register',null,async({body,ip})=>{
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
   let slug=slugify(businessName); if(await get(`slugs/${slug}`))slug+='-'+Math.random().toString(36).slice(2,6);
   const uid=newId(),bid=newId();
-  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(process.env.TRIAL_DAYS||7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
+  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',createdAt:Date.now()});
   await set(`userByEmail/${emailKey(email)}`,uid); await issue({id:uid}); await audit({email},'register',bid);
@@ -63,7 +64,7 @@ R('POST','auth/logout',null,async()=>{logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
   if(!user)return J({user:null});
   const biz=user.bizId?await get(`businesses/${user.bizId}`):null;
-  return J({user:{email:user.email,role:user.role},biz,billing:biz?{active:isActive(biz),trialEndsAt:biz.trialEndsAt,paidUntil:biz.paidUntil||0,price:Number(process.env.PLAN_PRICE_XAF||5000),instructions:process.env.PAYMENT_INSTRUCTIONS||''}:null,
+  return J({user:{email:user.email,role:user.role},biz,billing:biz?{active:isActive(biz),trialEndsAt:biz.trialEndsAt,paidUntil:biz.paidUntil||0,price:Number((await get('platformSettings'))?.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000),instructions:process.env.PAYMENT_INSTRUCTIONS||''}:null,
     integrations:{fapshi:fapshiReady(),ai:!!process.env.GEMINI_API_KEY,cloudinary:!!process.env.CLOUDINARY_CLOUD_NAME,email:!!process.env.RESEND_API_KEY}});
 });
 
@@ -252,7 +253,7 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
 // ---------- subscription billing via Fapshi
 owner('POST','billing/checkout',async({biz,body,user})=>{
   if(!fapshiReady())return ERR('Online payment is not configured yet',501);
-  const months=[1,3,6,12].includes(Number(body.months))?Number(body.months):1, amount=Number(process.env.PLAN_PRICE_XAF||5000)*months;
+  const months=[1,3,6,12].includes(Number(body.months))?Number(body.months):1, settings=(await get('platformSettings'))||{}, amount=Number(settings.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000)*months;
   const app=process.env.APP_URL||'';
   const r=await initiate({amount,email:user.email,redirectUrl:`${app}/dashboard?paid=1`,userId:biz.id,externalId:`${biz.id}-${Date.now()}`,message:`CORSA Business ${months} month(s)`});
   if(!r.transId||!r.link)return ERR('Could not start payment',502);
@@ -280,7 +281,7 @@ R('GET','cron/reminders',null,async({req})=>{
 
 async function handle(req,{params},method){
   const seg=params.path,q=new URL(req.url).searchParams,ip=(req.headers.get('x-forwarded-for')||'x').split(',')[0];
-  let body={}; if(method!=='GET'&&method!=='DELETE'){try{body=await req.json()}catch{}}
+  let body={}; if(method!=='GET'){try{body=await req.json()}catch{}}
   for(const r of routes){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
     if(!r.p.every((s,i)=>s.startsWith(':')?(p[s.slice(1)]=decodeURIComponent(seg[i]),true):s===seg[i]))continue;
