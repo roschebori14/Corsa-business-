@@ -69,7 +69,7 @@ R('POST','auth/register',null,async({body,ip})=>{
   const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:false,createdAt:Date.now()});
-  await set(`userByEmail/${emailKey(email)}`,uid); await audit({email},'register',bid);
+  await set(`userByEmail/${emailKey(email)}`,uid); await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
   const delivery=await sendActionLink(email,uid,'verify');
   return J({ok:true,pendingApproval:true,verificationRequired:true,emailSent:!!delivery.ok});
 });
@@ -285,9 +285,13 @@ owner('POST','upload-sign',async({biz,ip})=>{
 const sup=(m,p,fn)=>R(m,p,'super',fn);
 sup('GET','super/overview',async()=>{
   const bs=await list('businesses'),us=await list('users'),au=(await list('audit')).sort((a,b)=>b.at-a.at);
-  let bookings=0,customers=0; const bk=(await get('bookings'))||{},cu=(await get('customers'))||{};
-  Object.values(bk).forEach(o=>bookings+=Object.keys(o).length); Object.values(cu).forEach(o=>customers+=Object.keys(o).length);
-  return J({users:us.length,businesses:bs.length,active:bs.filter(b=>isActive(b)).length,suspended:bs.filter(b=>b.status==='suspended').length,paying:bs.filter(b=>Date.now()<(b.paidUntil||0)).length,trial:bs.filter(b=>Date.now()<b.trialEndsAt&&!(b.paidUntil>Date.now())).length,bookings,customers,failedLogins:au.filter(a=>a.action==='login_failed').length,audit:au.slice(0,50)});
+  let counters=await get('platformCounters');
+  if(!counters?.initializedAt){
+    const bk=(await get('bookings'))||{},cu=(await get('customers'))||{};let bookings=0,customers=0;
+    Object.values(bk).forEach(o=>bookings+=Object.keys(o||{}).length);Object.values(cu).forEach(o=>customers+=Object.keys(o||{}).length);
+    counters={...(counters||{}),businesses:bs.length,users:us.length,bookings,customers,initializedAt:Date.now()};await set('platformCounters',counters);
+  }
+  return J({users:Number(counters.users??us.length),businesses:Number(counters.businesses??bs.length),active:bs.filter(b=>isActive(b)).length,suspended:bs.filter(b=>b.status==='suspended').length,paying:bs.filter(b=>Date.now()<(b.paidUntil||0)).length,trial:bs.filter(b=>Date.now()<b.trialEndsAt&&!(b.paidUntil>Date.now())).length,bookings:Number(counters.bookings||0),customers:Number(counters.customers||0),failedLogins:au.filter(a=>a.action==='login_failed').length,audit:au.slice(0,50)});
 });
 sup('GET','super/businesses',async()=>J((await list('businesses')).map(b=>({id:b.id,name:b.name,slug:b.slug,email:b.email,phone:b.phone,ownerName:b.ownerName,category:b.category,description:b.description,address:b.address,logo:b.logo,website:b.website,socials:b.socials,status:b.status,verified:b.verified===true,approvalRequestedAt:b.approvalRequestedAt,createdAt:b.createdAt,trialEndsAt:b.trialEndsAt,paidUntil:b.paidUntil||0,active:isActive(b)})).sort((a,b)=>b.createdAt-a.createdAt)));
 sup('POST','super/businesses/:id',async({p,body,user})=>{
@@ -323,7 +327,7 @@ sup('DELETE','super/users/:id',async({p,body,user})=>{
  if(target.role==='super')return ERR('Super Admin accounts cannot be deleted here.',403);
  if(body.confirmation!=='DELETE')return ERR('Type DELETE to confirm permanent account deletion.');
  if(target.bizId){const b=await get('businesses/'+target.bizId);if(b&&b.status!=='suspended')await upd('businesses/'+target.bizId,{status:'suspended'});}
- await del('users/'+p.id);if(target.email)await del('userByEmail/'+emailKey(target.email));
+ await del('users/'+p.id);if(target.email)await del('userByEmail/'+emailKey(target.email));await db().ref('platformCounters/users').transaction(v=>Math.max(0,(Number(v)||0)-1));
  await audit(user,'user_permanently_deleted',p.id+' '+target.email);return J({ok:true});
 });
 sup('GET','super/bookings',async()=>{
@@ -364,8 +368,10 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  if(body.confirmation!=='DELETE')return ERR('Type DELETE in the confirmation field to permanently remove this business.');
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
  const uid=b.ownerId;
+ const bizBookingCount=(await list('bookings/'+p.id)).length,bizCustomerCount=(await list('customers/'+p.id)).length;
  for(const path of ['services','bookings','customers','conversations','notifications','locks','messages','reviews','pageVisits','pageVisitDaily','pageVisitDailyNotices','directory'])await del(path+'/'+p.id);
  const paymentTree=(await get('payments'))||{};for(const [transId,payment] of Object.entries(paymentTree))if(payment?.bizId===p.id)await upd('payments/'+transId,{businessDeleted:true,deletedBusinessName:b.name,businessDeletedAt:Date.now()});
+ await db().ref('platformCounters/bookings').transaction(v=>Math.max(0,(Number(v)||0)-bizBookingCount));await db().ref('platformCounters/customers').transaction(v=>Math.max(0,(Number(v)||0)-bizCustomerCount));await db().ref('platformCounters/businesses').transaction(v=>Math.max(0,(Number(v)||0)-1));
  await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);
  if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));}}
  await audit(user,'business_permanently_deleted',p.id+' '+b.name);return J({ok:true});
