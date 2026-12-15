@@ -71,11 +71,11 @@ function Reviews({slug,reviews}){
 }
 function Book({b,slug}){
   const {t}=useLang();
-  const [f,setF]=useState({serviceId:b.services[0]?.id,date:today()}),[sl,setSl]=useState([]),[res,setRes]=useState(null),[err,setErr]=useState('');
+  const [f,setF]=useState({serviceId:b.services[0]?.id,date:today()}),[sl,setSl]=useState([]),[res,setRes]=useState(null),[manageUrl,setManageUrl]=useState(''),[err,setErr]=useState('');
   useEffect(()=>{if(f.serviceId)api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>{setSl(r.slots);setF(x=>({...x,time:''}))})},[f.serviceId,f.date,slug]);
   const s=k=>e=>setF({...f,[k]:e.target.value});
-  async function go(){setErr('');try{setRes((await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone})).booking)}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
-  if(res)return <div className="card"><h3 className="ok">{res.status==='confirmed'?'Booking confirmed':'Request received'}</h3><p>{res.serviceName} — {res.date} at {res.time}<br/>Reference: <b>{res.ref}</b></p></div>;
+  async function go(){setErr('');try{const result=await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone,email:f.email});setRes(result.booking);setManageUrl(result.manageUrl||'')}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
+  if(res)return <div className="card"><h3 className="ok">{res.status==='confirmed'?'Booking confirmed':'Request received'}</h3><p>{res.serviceName} — {res.date} at {res.time}<br/>Reference: <b>{res.ref}</b></p>{manageUrl&&<p><a className="btn" href={manageUrl}>Manage, reschedule or cancel booking</a></p>}<p className="mut">Keep this private booking link safe. You can use it without creating an account.</p></div>;
   if(!b.services.length)return null;
   return <div className="card profile-booking-card"><div className="profile-section-heading"><span>{t('BOOK DIRECTLY')}</span><h2>{t('Book an appointment')}</h2><p>{t('Complete the details below. You can book without creating an account.')}</p></div><div className="grid"><div><label>{t('Service')}</label><select value={f.serviceId} onChange={s('serviceId')}>{b.services.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div><label>{t('Date')}</label><input type="date" min={today()} value={f.date} onChange={s('date')}/></div></div>
