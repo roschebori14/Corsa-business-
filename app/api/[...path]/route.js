@@ -8,7 +8,7 @@ import {notify,sendEmail} from '@/lib/notify';
 import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
 import {initiate,fapshiReady,initiateWithCredentials,validFapshiBase} from '@/lib/fapshi';
-import {encryptSecret,paymentEncryptionReady} from '@/lib/payment-secrets.js';
+import {encryptSecret,decryptSecret,paymentEncryptionReady} from '@/lib/payment-secrets.js';
 import {applyBusinessPayment} from '@/lib/business-billing.js';
 import {applyPayment} from '@/lib/billing';
 import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
@@ -289,7 +289,7 @@ R('POST','public/:slug/booking/:id/pay',null,async({p,body,ip})=>{
   if(booking.paymentStatus==='paid')return ERR('This booking has already been paid.',409);
   const stored=b.paymentGateway;if(!stored?.enabled||!stored.apiUser||!stored.apiKey)return ERR('Online payments are not configured by this business.',501);
   const amount=Math.round(Number(booking.price));if(!Number.isSafeInteger(amount)||amount<100)return ERR('This booking amount is not eligible for online payment.',400);
-  const credentials={apiUser:(await import('@/lib/payment-secrets.js')).decryptSecret(stored.apiUser),apiKey:(await import('@/lib/payment-secrets.js')).decryptSecret(stored.apiKey),baseUrl:stored.baseUrl};
+  const credentials={apiUser:decryptSecret(stored.apiUser),apiKey:decryptSecret(stored.apiKey),baseUrl:stored.baseUrl};
   const manageUrl=(process.env.APP_URL||'https://corsa-business.vercel.app')+'/booking/manage?slug='+encodeURIComponent(b.slug)+'&id='+encodeURIComponent(p.id)+'&token='+encodeURIComponent(body.token);
   const payment=await initiateWithCredentials(credentials,{amount,email:booking.email||undefined,redirectUrl:manageUrl+'&paid=1',userId:b.id,externalId:'booking-'+p.id,message:'Payment for '+booking.serviceName+' at '+b.name});
   if(!payment.transId||!payment.link)return ERR('The payment provider did not return a checkout link.',502);
