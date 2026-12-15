@@ -16,7 +16,7 @@ import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
 import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
-import {matchesVerifiedCustomerEmail} from '@/lib/customer-accounts.js';
+import {matchesVerifiedCustomerEmail,validCustomerRegistration,normalizeCustomerEmail} from '@/lib/customer-accounts.js';
 import {reportError} from '@/lib/monitoring.js';
 
 export const dynamic='force-dynamic';
@@ -157,8 +157,8 @@ R('POST','auth/change-password',null,async({body,user,ip})=>{
 
 R('POST','customer/register',null,async({body,ip})=>{
   if(await limited('customer-register:'+ip,5,3600000))return ERR('Too many attempts. Try again later.',429);
-  const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),name=String(body.name||'').trim(),phone=String(body.phone||'').trim();
-  if(!/^\\S+@\\S+\\.\\S+$/.test(email)||password.length<10||password.length>128||!name||name.length>100||phone.length>40)return ERR('Enter your name, a valid email, phone number and a password of at least 10 characters.');
+  const email=normalizeCustomerEmail(body.email),password=String(body.password||''),name=String(body.name||'').trim(),phone=String(body.phone||'').trim();
+  if(!validCustomerRegistration({email,password,name,phone}))return ERR('Enter your name, a valid email, phone number and a password of at least 10 characters.');
   const emailId=emailKey(email),id=newId();
   const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
   if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
