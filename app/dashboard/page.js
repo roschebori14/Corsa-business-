@@ -21,7 +21,7 @@ export default function Dash(){
       <div className="dash-workspace"><span className="dash-avatar">{(biz.name||'B').slice(0,1).toUpperCase()}</span><span><b>{biz.name}</b><small>Business workspace</small></span></div>
       <div className="dash-nav-label">WORKSPACE</div>
       <nav className="dash-nav" aria-label="Business management">
-        {TABS.map(([name,icon])=><button key={name} className={'dash-nav-item'+(tab===name?' active':'')} onClick={()=>{setTab(name);setMenuOpen(false)}}><Glyph name={icon}/><span>{t(name)}</span>{t==='Notifications'&&unread>0&&<i>{unread}</i>}</button>)}
+        {TABS.map(([name,icon])=><button key={name} className={'dash-nav-item'+(tab===name?' active':'')} onClick={()=>{setTab(name);setMenuOpen(false)}}><Glyph name={icon}/><span>{t(name)}</span>{name==='Notifications'&&unread>0&&<i>{unread}</i>}</button>)}
       </nav>
       <div className="dash-side-bottom"><a href={link} target="_blank" rel="noreferrer"><Glyph name="grid"/> View public page ↗</a><a href="https://wa.me/237690479077" target="_blank" rel="noreferrer"><Glyph name="message"/> CORSA support</a></div>
     </aside>
