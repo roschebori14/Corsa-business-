@@ -87,6 +87,19 @@ R('GET','public/directory',null,async({q})=>{
 
 // ---------- public (customer)
 R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
+R('POST','public/:slug/visit',null,async({p,body,ip})=>{
+  if(limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const session=String(body.session||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
+  if(session.length<12)return ERR('Invalid visit session');
+  const key=crypto.createHash('sha256').update(session).digest('hex').slice(0,32);
+  const prior=await get('pageVisits/'+b.id+'/'+key);
+  if(prior&&Date.now()-prior.at<20*60*1000)return J({ok:true,repeat:true});
+  const visit={at:Date.now(),session:key,source:String(body.source||'direct').slice(0,100),device:String(body.device||'unknown').slice(0,30)};
+  await set('pageVisits/'+b.id+'/'+key,visit);
+  await notify(b,'page_visit','New visitor on your public page',`Someone visited your CORSA Business page. Source: ${visit.source}. Device: ${visit.device}.`);
+  return J({ok:true});
+});
 R('POST','public/:slug/reviews',null,async({p,body,ip})=>{
  if(limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
