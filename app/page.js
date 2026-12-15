@@ -1,48 +1,24 @@
-const features=[
-  ['01','Your own booking page','Publish your services, prices, opening hours and booking link.'],
-  ['02','An assistant that knows your business','Answer common questions, check real availability and help customers book.'],
-  ['03','Bookings without collisions','Availability is checked on the server and overlapping bookings are locked atomically.'],
-  ['04','One place to run the day','Manage appointments, customers, conversations, notifications and subscriptions.']
-];
-export default function Home(){return <main>
-  <header className="hero">
-    <div style={{maxWidth:820,margin:'0 auto'}}>
-      <div style={{display:'inline-flex',padding:'6px 12px',border:'1px solid #ffffff44',borderRadius:99,color:'#dbeafe',fontSize:12,fontWeight:750,letterSpacing:'.08em',marginBottom:18}}>BUSINESS OPERATIONS, SIMPLIFIED</div>
-      <h1>Run your business.<br/>Make every booking count.</h1>
-      <p>Give customers a simple way to discover your services, ask questions and book appointments, while you manage everything from one workspace.</p>
-      <div className="row" style={{justifyContent:'center'}}>
-        <a className="btn" href="/login?mode=register">Start your free trial <span aria-hidden="true">→</span></a>
-        <a className="btn g" href="/login">Sign in</a>
-      </div>
-      <div style={{marginTop:24,fontSize:12,color:'#c7dafa'}}>7-day trial · 5,000 XAF/month after trial · Built for independent businesses</div>
-    </div>
+'use client';
+import {useEffect,useState} from 'react';
+import {api} from '@/lib/client';
+const categories=['Beauty & Salon','Barber','Restaurant & Food','Hotel & Accommodation','Health & Clinic','Fitness & Wellness','Education','Automotive & Repair','Photography & Events','Professional Services','Retail & Shopping','Other'];
+export default function Home(){
+ const [q,setQ]=useState(''),[location,setLocation]=useState(''),[category,setCategory]=useState(''),[items,setItems]=useState([]),[total,setTotal]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ async function search(next={}){setLoading(true);setError('');try{const p=new URLSearchParams();const term=next.q??q,loc=next.location??location,cat=next.category??category;if(term)p.set('q',term);if(loc)p.set('location',loc);if(cat)p.set('category',cat);p.set('limit','24');const r=await api('public/directory?'+p.toString());setItems(r.items||[]);setTotal(r.total||0)}catch(e){setError('We could not load businesses right now. Please try again.')}finally{setLoading(false)}}
+ useEffect(()=>{search()},[]);
+ const chooseCategory=c=>{setCategory(c);search({category:c})};
+ return <main>
+  <header className="market-hero"><nav className="market-nav"><a className="site-brand" href="/">CORSA <span>Business</span></a><div className="row"><a href="/login">Business sign in</a><a className="btn s" href="/login?mode=register">List your business</a></div></nav>
+   <div className="market-intro"><span className="market-kicker">DISCOVER LOCAL BUSINESSES</span><h1>Find the right service.<br/>Book with confidence.</h1><p>Explore local businesses, compare services and arrange your next appointment.</p>
+    <form className="market-search" onSubmit={e=>{e.preventDefault();search()}}><label className="sr-only" htmlFor="market-q">Business, service or category</label><input id="market-q" value={q} onChange={e=>setQ(e.target.value)} placeholder="Business, service or category"/><label className="sr-only" htmlFor="market-location">Town or neighbourhood</label><input id="market-location" value={location} onChange={e=>setLocation(e.target.value)} placeholder="Town or neighbourhood"/><button className="btn" type="submit">Search</button></form>
+   </div>
   </header>
-  <section className="wrap" style={{paddingTop:48,paddingBottom:55}}>
-    <div style={{maxWidth:680,margin:'0 auto 26px',textAlign:'center'}}>
-      <div style={{color:'var(--pri)',fontSize:12,fontWeight:800,letterSpacing:'.1em'}}>ONE WORKSPACE</div>
-      <h2 style={{fontSize:32}}>Everything connected to your customers</h2>
-      <p className="mut">Less admin work, fewer missed messages, and a clearer view of what is happening in your business.</p>
-    </div>
-    <div className="grid">{features.map(([n,t,d])=><article className="card" key={n} style={{padding:22,minHeight:180}}>
-      <div style={{fontSize:12,color:'var(--pri)',fontWeight:850,letterSpacing:'.08em',marginBottom:18}}>{n}</div>
-      <h3 style={{fontSize:19}}>{t}</h3><p className="mut" style={{fontSize:14}}>{d}</p>
-    </article>)}</div>
-    <div className="card" style={{marginTop:16,background:'linear-gradient(120deg,#fff,#f0f6ff)',display:'flex',gap:18,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',padding:24}}>
-      <div><h3 style={{fontSize:21}}>A better front desk starts here.</h3><p className="mut" style={{marginBottom:0}}>Set up your business page and start receiving bookings.</p></div>
-      <a className="btn" href="/login?mode=register">Create your business account →</a>
-    </div>
+  <section className="wrap market-section"><div className="market-section-head"><div><span className="market-kicker dark">BROWSE BY CATEGORY</span><h2>What are you looking for?</h2></div><button className="text-button" onClick={()=>{setCategory('');search({category:''})}}>Clear filters</button></div>
+   <div className="category-list">{categories.map(c=><button key={c} className={'category-chip'+(category===c?' selected':'')} onClick={()=>chooseCategory(category===c?'':c)}>{c}</button>)}</div>
+   <div className="market-section-head results-head"><div><span className="market-kicker dark">THE DIRECTORY</span><h2>{category||'Businesses to explore'}</h2><p className="mut">{total} approved {total===1?'business':'businesses'} listed</p></div><a className="btn g" href="/login?mode=register">List your business →</a></div>
+   {loading?<div className="card">Loading businesses…</div>:error?<div className="card err">{error}</div>:items.length===0?<div className="card empty-market"><h3>No businesses found yet</h3><p className="mut">Try another search or category. New businesses appear here after approval.</p><a href="/login?mode=register" className="btn">List the first business</a></div>:<div className="market-grid">{items.map(b=><a className="market-card" href={'/b/'+encodeURIComponent(b.slug)} key={b.slug}><div className="market-card-image">{b.cover||b.logo?<img src={b.cover||b.logo} alt="" loading="lazy"/>:<span>{b.name.slice(0,1).toUpperCase()}</span>}</div><div className="market-card-body"><div className="market-card-meta"><span>{b.category}</span>{b.verified&&<span className="verified-tag">✓ Verified</span>}</div><h3>{b.name}</h3><p>{b.description||'Explore services and booking information.'}</p><small>⌖ {b.address||'Location not provided'}</small><b className="market-card-link">View business & book →</b></div></a>)}</div>}
   </section>
-  <footer className="site-footer">
-    <div className="site-footer-inner">
-      <div className="site-footer-brand"><a href="/" className="site-brand">CORSA <span>Business</span></a><p>Business tools for growing teams.</p></div>
-      <div className="site-footer-contact"><h3>Contact</h3><p>Need help with CORSA Business? Contact our support team.</p>
-        <a className="whatsapp-link" href="https://wa.me/237690479077" target="_blank" rel="noreferrer" aria-label="Contact CORSA Business on WhatsApp at +237 690 479 077">
-          <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16.02 3.2A12.7 12.7 0 0 0 5.1 22.36L3.4 28.6l6.4-1.68A12.7 12.7 0 1 0 16.02 3.2Zm0 23.1c-1.96 0-3.88-.52-5.56-1.5l-.4-.23-3.8 1 .99-3.7-.26-.42a10.35 10.35 0 1 1 9.03 4.85Zm5.68-7.75c-.31-.16-1.84-.91-2.13-1.01-.29-.1-.5-.16-.71.16-.21.31-.82 1.01-1 1.22-.18.21-.37.24-.68.08-.31-.16-1.31-.48-2.5-1.53-.92-.82-1.54-1.83-1.72-2.14-.18-.31-.02-.48.14-.64.14-.14.31-.37.47-.55.16-.18.21-.31.31-.52.1-.21.05-.39-.03-.55-.08-.16-.71-1.7-.97-2.33-.25-.61-.51-.52-.71-.53h-.61c-.21 0-.55.08-.84.39-.29.31-1.1 1.07-1.1 2.61s1.13 3.03 1.29 3.24c.16.21 2.22 3.39 5.38 4.75.75.32 1.33.51 1.79.65.75.24 1.43.2 1.97.12.6-.09 1.84-.75 2.1-1.48.26-.73.26-1.36.18-1.49-.08-.13-.29-.21-.6-.37Z"/></svg>
-          <span>WhatsApp <b>+237 690 479 077</b></span>
-        </a>
-      </div>
-      <div className="site-footer-legal"><h3>Legal</h3><a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy Policy</a><a href="/legal/cancellation">Cancellation & Refunds</a><a href="/legal/cookies">Cookie Notice</a></div>
-    </div>
-    <div className="site-footer-bottom">© {new Date().getFullYear()} CORSA Business. All rights reserved. <span>Created by CORSA.</span></div>
-  </footer>
-</main>}
+  <section className="market-owner"><div><span className="market-kicker">FOR BUSINESS OWNERS</span><h2>Bring your business online.</h2><p>Create a public page, publish your services and manage bookings in one workspace.</p></div><a className="btn" href="/login?mode=register">List your business →</a></section>
+  <footer className="site-footer"><div className="site-footer-inner"><div><a href="/" className="site-brand">CORSA <span>Business</span></a><p>Discover local services and book directly with businesses.</p></div><div><h3>Contact</h3><p>Need help? Contact our support team.</p><a className="whatsapp-link" href="https://wa.me/237690479077" target="_blank" rel="noreferrer"><span>WhatsApp <b>+237 690 479 077</b></span></a></div><div className="site-footer-legal"><h3>Legal</h3><a href="/legal/terms">Terms of Service</a><a href="/legal/privacy">Privacy Policy</a><a href="/legal/cancellation">Cancellation & Refunds</a><a href="/legal/cookies">Cookie Notice</a></div></div><div className="site-footer-bottom">© {new Date().getFullYear()} CORSA Business. All rights reserved.<span>Created by CORSA.</span></div></footer>
+ </main>
+}
