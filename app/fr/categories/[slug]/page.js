@@ -1,0 +1,7 @@
+import Home from '../../../page';
+const categories=['Beauty & Salon','Barber','Restaurant & Food','Hotel & Accommodation','Health & Clinic','Fitness & Wellness','Education','Automotive & Repair','Photography & Events','Professional Services','Retail & Shopping','Other'];
+const fr=['Beauté et salon','Barbier','Restaurant et cuisine','Hôtel et hébergement','Santé et clinique','Fitness et bien-être','Éducation','Automobile et réparation','Photographie et événements','Services professionnels','Commerce et shopping','Autre'];
+const slug=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+export function generateStaticParams(){return categories.map(c=>({slug:slug(c)}))}
+export async function generateMetadata({params}){const i=categories.findIndex(c=>slug(c)===params.slug);if(i<0)return {title:'Catégorie introuvable',robots:{index:false,follow:false}};return {title:fr[i]+' | Entreprises et services au Cameroun | CORSA Business',description:'Découvrez les entreprises '+fr[i].toLowerCase()+' au Cameroun, comparez les prestations et prenez rendez-vous avec CORSA Business.',alternates:{canonical:'/fr/categories/'+params.slug,languages:{fr:'/fr/categories/'+params.slug,en:'/categories/'+params.slug}},openGraph:{locale:'fr_CM',title:fr[i]+' | CORSA Business'}}}
+export default function FrenchCategoryPage({params}){const i=categories.findIndex(c=>slug(c)===params.slug);return i>=0?<Home initialCategory={categories[i]}/>:<Home/>}
