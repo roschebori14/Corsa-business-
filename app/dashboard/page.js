@@ -30,7 +30,9 @@ export default function Dash(){
         <div className="dash-top-actions"><a className="btn s g dash-view-link" href={link} target="_blank" rel="noreferrer">View my page ↗</a><button className="btn s g" onClick={async()=>{await api('auth/logout','POST');location.href='/login'}}>Log out</button></div>
       </header>
       <div className="wrap dash-content">
-        {!billing.active&&<div className="card err"><b>Your subscription is inactive.</b> Customers cannot book until you renew. Open Billing to review your plan.</div>}
+        {biz.status==='pending'&&<div className="card" style={{borderColor:'#f1d59b',background:'#fff9eb',padding:24}}><h2>Business application under review</h2><p>Your business profile has been submitted. It will not appear in public search or accept online bookings until CORSA approves it.</p><p className="mut">You can sign out while our team reviews your details.</p></div>}
+        {biz.status==='suspended'&&<div className="card err"><h2>Business account suspended</h2><p>Your public listing and booking services are currently unavailable. Contact CORSA support for assistance.</p></div>}
+        {biz.status==='active'&&<>{!billing.active&&<div className="card err"><b>Your subscription is inactive.</b> Customers cannot book until you renew. Open Billing to review your plan.</div>}
         {tab==='Overview'&&<Overview link={link}/>}
         {tab==='Bookings'&&<Bookings/>}
         {tab==='Services'&&<Services/>}
@@ -39,7 +41,7 @@ export default function Dash(){
         {tab==='AI Assistant'&&<AI biz={biz} reload={load} on={d.integrations.ai}/>}
         {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={d.integrations.cloudinary}/>}
         {tab==='Notifications'&&<Notifs/>}
-        {tab==='Billing'&&<Billing b={billing} on={d.integrations.fapshi} reload={load}/>}
+        {tab==='Billing'&&<Billing b={billing} on={d.integrations.fapshi} reload={load}/>}</>}
       </div>
     </main>
   </div>;
