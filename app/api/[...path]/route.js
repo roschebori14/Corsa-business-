@@ -22,7 +22,7 @@ async function issueEmailToken(uid,type,ttl=86400000){
   return token;
 }
 async function sendActionLink(email,uid,type){
-  const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\\/$/,'');
+  const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');
   const path=type==='verify'?'verify-email':'reset-password';
   const subject=type==='verify'?'Verify your CORSA Business email':'Reset your CORSA Business password';
   const body='Open this link: '+base+'/'+path+'?token='+token+'\nThis link expires in 24 hours.';
@@ -94,7 +94,7 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
 R('POST','auth/forgot-password',null,async({body,ip})=>{
   if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
   const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
-  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\\/$/,'');await sendEmail(email,'Reset your CORSA Business password','Open this link: '+base+'/reset-password?token='+token+'\nThis link expires in one hour.');}
+  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');await sendEmail(email,'Reset your CORSA Business password','Open this link: '+base+'/reset-password?token='+token+'\nThis link expires in one hour.');}
   return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
 });
 R('POST','auth/reset-password',null,async({body,ip})=>{
