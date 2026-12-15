@@ -1,11 +1,13 @@
 'use client';
 import {useState,useEffect,useCallback} from 'react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
+import {useLang,LanguageSwitch} from '@/components/i18n';
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
 const TABS=[['Overview','grid'],['Bookings','calendar'],['Services','layers'],['Customers','users'],['Messages','message'],['AI Assistant','spark'],['Profile & Hours','settings'],['Notifications','bell'],['Billing','wallet']];
 function Glyph({name}){const paths={grid:'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',calendar:'M7 2v4 M17 2v4 M3 9h18 M5 4h14a2 2 0 0 1 2 2v13H3V6a2 2 0 0 1 2-2z',layers:'m12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',users:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 8v6 M23 11h-6',message:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5z',spark:'m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z M19 14l1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 3.1-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1h-3.6l-.1-.2a1.7 1.7 0 0 0-1.5-1 1.7 1.7 0 0 0-1.5 1l-.1.2H5.4l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2.1-1.8-3.1.1-.1a1.7 1.7 0 0 0 .3-1.9l-.1-.2v-3.6l.2-.1a1.7 1.7 0 0 0 1-1.5 1.7 1.7 0 0 0-1-1.5l-.2-.1 1.8-3.1.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h3.6l.1.2a1.7 1.7 0 0 0 1.5 1 1.7 1.7 0 0 0 1.5-1l.1-.2h3.6l.1.2a1.7 1.7 0 0 0 1.5 1l.2-.1 1.8 3.1-.1.1a1.7 1.7 0 0 0-.3 1.9l.1.2v3.6z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',wallet:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13H3z M3 8h18 M16 14h2'};return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]||paths.grid}/></svg>}
 
 export default function Dash(){
+  const {t}=useLang();
   const [d,setD]=useState(null),[tab,setTab]=useState('Overview'),[unread,setUnread]=useState(0),[menuOpen,setMenuOpen]=useState(false);
   const load=useCallback(async()=>{try{const r=await api('me');if(!r.user||r.user.role!=='owner'){location.href='/login';return}setD(r)}catch{location.href='/login'}},[]);
   useEffect(()=>{load()},[load]);
@@ -19,20 +21,20 @@ export default function Dash(){
       <div className="dash-workspace"><span className="dash-avatar">{(biz.name||'B').slice(0,1).toUpperCase()}</span><span><b>{biz.name}</b><small>Business workspace</small></span></div>
       <div className="dash-nav-label">WORKSPACE</div>
       <nav className="dash-nav" aria-label="Business management">
-        {TABS.map(([t,icon])=><button key={t} className={'dash-nav-item'+(tab===t?' active':'')} onClick={()=>{setTab(t);setMenuOpen(false)}}><Glyph name={icon}/><span>{t}</span>{t==='Notifications'&&unread>0&&<i>{unread}</i>}</button>)}
+        {TABS.map(([name,icon])=><button key={name} className={'dash-nav-item'+(tab===name?' active':'')} onClick={()=>{setTab(name);setMenuOpen(false)}}><Glyph name={icon}/><span>{t(name)}</span>{t==='Notifications'&&unread>0&&<i>{unread}</i>}</button>)}
       </nav>
       <div className="dash-side-bottom"><a href={link} target="_blank" rel="noreferrer"><Glyph name="grid"/> View public page ↗</a><a href="https://wa.me/237690479077" target="_blank" rel="noreferrer"><Glyph name="message"/> CORSA support</a></div>
     </aside>
     <main className="dash-main">
       <header className="dash-topbar">
         <button className="dash-menu-btn" onClick={()=>setMenuOpen(true)} aria-label="Open navigation"><span></span><span></span><span></span></button>
-        <div><div className="dash-eyebrow">BUSINESS WORKSPACE</div><h1>{tab}</h1></div>
-        <div className="dash-top-actions"><a className="btn s g dash-view-link" href={link} target="_blank" rel="noreferrer">View my page ↗</a><button className="btn s g" onClick={async()=>{await api('auth/logout','POST');location.href='/login'}}>Log out</button></div>
+        <div><div className="dash-eyebrow">{t('Business workspace')}</div><h1>{t(tab)}</h1></div>
+        <div className="dash-top-actions"><LanguageSwitch/><a className="btn s g dash-view-link" href={link} target="_blank" rel="noreferrer" >{t('View my page')} ↗</a><button className="btn s g" onClick={async()=>{await api('auth/logout','POST');location.href='/login'}} >{t('Log out')}</button></div>
       </header>
       <div className="wrap dash-content">
-        {biz.status==='pending'&&<div className="card" style={{borderColor:'#f1d59b',background:'#fff9eb',padding:24}}><h2>Business application under review</h2><p>Your business profile has been submitted. It will not appear in public search or accept online bookings until CORSA approves it.</p><p className="mut">You can sign out while our team reviews your details.</p></div>}
-        {biz.status==='suspended'&&<div className="card err"><h2>Business account suspended</h2><p>Your public listing and booking services are currently unavailable. Contact CORSA support for assistance.</p></div>}
-        {biz.status==='active'&&<>{!billing.active&&<div className="card err"><b>Your subscription is inactive.</b> Customers cannot book until you renew. Open Billing to review your plan.</div>}
+        {biz.status==='pending'&&<div className="card" style={{borderColor:'#f1d59b',background:'#fff9eb',padding:24}}><h2>{t('Business application under review')}</h2><p>{t('Your business profile has been submitted. It will not appear in public search or accept online bookings until CORSA approves it.')}</p><p className="mut">You can sign out while our team reviews your details.</p></div>}
+        {biz.status==='suspended'&&<div className="card err"><h2>{t('Business account suspended')}</h2><p>Your public listing and booking services are currently unavailable. Contact CORSA support for assistance.</p></div>}
+        {biz.status==='active'&&<>{!billing.active&&<div className="card err"><b>{t('Your subscription is inactive.')}</b> {t('Customers cannot book until you renew. Open Billing to review your plan.')}</div>}
         {tab==='Overview'&&<Overview link={link}/>}
         {tab==='Bookings'&&<Bookings/>}
         {tab==='Services'&&<Services/>}
