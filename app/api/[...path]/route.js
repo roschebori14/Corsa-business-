@@ -13,6 +13,7 @@ import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer
 import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
+import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
@@ -65,6 +66,23 @@ const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover
 
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
+R('GET','push/vapid-public',null,async()=>J({configured:webPushReady(),publicKey:webPushPublicKey()||null}));
+owner('GET','push/status',async({biz})=>{
+  const rows=(await get('pushSubscriptions/'+biz.id))||{};
+  return J({configured:webPushReady(),subscriptions:Object.keys(rows).length});
+});
+owner('POST','push/subscription',async({biz,body,user})=>{
+  if(!webPushReady())return ERR('Web Push is not configured by CORSA yet.',501);
+  const sub=body.subscription,endpoint=String(sub?.endpoint||'');
+  if(!endpoint.startsWith('https://')||!sub?.keys?.p256dh||!sub?.keys?.auth||String(sub.keys.p256dh).length>200||String(sub.keys.auth).length>100)return ERR('Invalid browser push subscription.');
+  const id=subscriptionId(endpoint);
+  await set('pushSubscriptions/'+biz.id+'/'+id,{endpoint,keys:{p256dh:sub.keys.p256dh,auth:sub.keys.auth},userId:user.id,createdAt:Date.now()});
+  await audit(user,'push_subscription_created',id);return J({ok:true});
+});
+owner('DELETE','push/subscription',async({biz,body,user})=>{
+  const endpoint=String(body.endpoint||'');if(!endpoint.startsWith('https://'))return ERR('Invalid push endpoint.');
+  const id=subscriptionId(endpoint);await del('pushSubscriptions/'+biz.id+'/'+id);await audit(user,'push_subscription_removed',id);return J({ok:true});
+});
 R('POST','upload-sign-public',null,async({ip})=>{
   if(await limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
   const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
