@@ -73,15 +73,18 @@ R('POST','public/:slug/book',null,async({p,body,ip})=>{
   return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName}});
 });
 R('GET','public/:slug/chat',null,async({p,q})=>{
-  const b=await bizBySlug(p.slug),c=q.get('conv'); if(!b||!c)return J({messages:[]});
+  const b=await bizBySlug(p.slug),c=q.get('conv'),token=q.get('token'); if(!b||!c||!token)return J({messages:[]});
+  const conv=await get(`conversations/${b.id}/${c}`),tokenHash=crypto.createHash('sha256').update(token).digest('hex');
+  if(!conv?.tokenHash||conv.tokenHash!==tokenHash)return ERR('Conversation not found',404);
   return J({messages:(await list(`messages/${b.id}/${c}`)).sort((x,y)=>x.at-y.at).map(m=>({from:m.from,text:m.text,at:m.at}))});
 });
 R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   if(limited('chat'+ip,15))return ERR('Slow down',429);
   const b=await bizBySlug(p.slug); if(!b||b.status==='suspended')return ERR('Not found',404);
   const text=String(body.message||'').slice(0,1000).trim(); if(!text)return ERR('Empty');
-  let cid=body.convId; let conv=cid&&await get(`conversations/${b.id}/${cid}`);
-  if(!conv){cid=newId();conv={id:cid,customerName:body.name||'Visitor',mode:'ai',needsAttention:false,unread:0,createdAt:Date.now()}}
+  let cid=body.convId,conv=cid&&await get(`conversations/${b.id}/${cid}`),token=String(body.token||'');
+  if(conv){const hash=crypto.createHash('sha256').update(token).digest('hex');if(!token||!conv.tokenHash||hash!==conv.tokenHash)return ERR('Conversation access expired. Start a new chat.',403)}
+  if(!conv){cid=newId();token=crypto.randomBytes(32).toString('hex');const tokenHash=crypto.createHash('sha256').update(token).digest('hex');conv={id:cid,tokenHash,customerName:String(body.name||'Visitor').slice(0,80),mode:'ai',needsAttention:false,unread:0,createdAt:Date.now()}}
   const hist=(await list(`messages/${b.id}/${cid}`)).sort((x,y)=>x.at-y.at);
   const add=(from,t)=>{const id=newId();return set(`messages/${b.id}/${cid}/${id}`,{id,from,text:t,at:Date.now()})};
   await add('customer',text);
