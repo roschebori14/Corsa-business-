@@ -188,7 +188,7 @@ function Billing({b,on,reload}){
   useEffect(()=>{loadHistory()},[]);
   useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){
     setBusy(true);setKind('info');setMsg('Checking your payment securely with Fapshi…');
-    api('billing/verify','POST').then(async r=>{
+    api('billing/verify','POST',{transId:q.get('transId')||undefined}).then(async r=>{
       const status=String(r.status||'UNKNOWN').toUpperCase();
       setKind(status==='SUCCESSFUL'?'success':status==='PENDING'||status==='CREATED'?'info':'error');
       setMsg(status==='SUCCESSFUL'?'Payment confirmed. Your subscription has been updated.':status==='PENDING'||status==='CREATED'?'Your payment is not confirmed yet. Check the status again shortly.':status==='AMOUNT_MISMATCH'?'The payment amount did not match the expected amount. Contact support before trying again.':'Payment status: '+status);
@@ -196,7 +196,7 @@ function Billing({b,on,reload}){
     }).catch(()=>{setKind('error');setMsg('We could not verify the payment right now. Your payment has not been marked as successful. Try checking again shortly.')}).finally(()=>setBusy(false));
   }},[]);
   async function pay(){setBusy(true);setMsg('');setKind('');try{const r=await api('billing/checkout','POST',{months:m});if(!r.link)throw new Error('Payment link was not returned.');location.href=r.link}catch(e){setKind('error');setMsg(e.message||'Could not start payment. Please try again.');setBusy(false)}}
-  async function checkPayment(){setBusy(true);setKind('info');setMsg('Checking the latest payment status…');try{const r=await api('billing/verify','POST');const status=String(r.status||'UNKNOWN').toUpperCase();setKind(status==='SUCCESSFUL'?'success':status==='PENDING'||status==='CREATED'?'info':'error');setMsg(status==='SUCCESSFUL'?'Payment confirmed. Your subscription is up to date.':status==='PENDING'||status==='CREATED'?'Payment is still pending. Please check again shortly.':status==='AMOUNT_MISMATCH'?'The amount could not be verified. Contact support.':'Payment status: '+status);await loadHistory();await reload()}catch(e){setKind('error');setMsg(e.message||'Unable to check payment status.')}finally{setBusy(false)}}
+  async function checkPayment(){setBusy(true);setKind('info');setMsg('Checking the latest payment status…');try{const transId=new URLSearchParams(location.search).get('transId');const r=await api('billing/verify','POST',{transId:transId||undefined});const status=String(r.status||'UNKNOWN').toUpperCase();setKind(status==='SUCCESSFUL'?'success':status==='PENDING'||status==='CREATED'?'info':'error');setMsg(status==='SUCCESSFUL'?'Payment confirmed. Your subscription is up to date.':status==='PENDING'||status==='CREATED'?'Payment is still pending. Please check again shortly.':status==='AMOUNT_MISMATCH'?'The amount could not be verified. Contact support.':'Payment status: '+status);await loadHistory();await reload()}catch(e){setKind('error');setMsg(e.message||'Unable to check payment status.')}finally{setBusy(false)}}
   const statusLabel=s=>({SUCCESSFUL:'Paid',CREATED:'Started',PENDING:'Pending',FAILED:'Failed',EXPIRED:'Expired'}[String(s||'').toUpperCase()]||s||'Unknown');
   return <div className="billing-page">
     <section className="billing-hero card">
