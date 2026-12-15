@@ -296,6 +296,10 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
 });
 
 // ---------- subscription billing via Fapshi
+owner('GET','billing/history',async({biz})=>{
+  const payments=(await list('payments')).filter(p=>p.bizId===biz.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20).map(p=>({transId:p.transId,months:p.months,amount:p.amount,status:p.status||'CREATED',createdAt:p.createdAt,applied:!!p.applied}));
+  return J({payments});
+});
 owner('POST','billing/checkout',async({biz,body,user})=>{
   if(!fapshiReady())return ERR('Online payment is not configured yet',501);
   const months=[1,3,6,12].includes(Number(body.months))?Number(body.months):1, settings=(await get('platformSettings'))||{}, amount=Number(settings.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000)*months;
