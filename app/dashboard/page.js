@@ -109,7 +109,7 @@ function Customers(){
 }
 function Messages(){
   const {t}=useLang();
-  const [cs,setCs]=useState([]),[cur,setCur]=useState(null),[ms,setMs]=useState([]),[t,setT]=useState('');
+  const [cs,setCs]=useState([]),[cur,setCur]=useState(null),[ms,setMs]=useState([]),[draft,setDraft]=useState('');
   const loadC=()=>api('conversations').then(setCs);
   useEffect(()=>{loadC();const i=setInterval(loadC,5000);return()=>clearInterval(i)},[]);
   useEffect(()=>{if(!cur)return;const g=()=>api('conversations/'+cur.id).then(setMs);g();const i=setInterval(g,4000);return()=>clearInterval(i)},[cur?.id]);
@@ -121,8 +121,8 @@ function Messages(){
     {c&&<div className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{c.customerName}</h3>
       <button className="btn s g" onClick={async()=>{await api(`conversations/${c.id}/mode`,'POST',{mode:c.mode==='ai'?'human':'ai'});loadC()}}>{c.mode==='ai'?'Take over (pause AI)':'Hand back to AI'}</button></div>
       <div className="chat">{ms.map(m=><div key={m.id} className={'m '+m.from}>{m.text}</div>)}</div>
-      <div className="row" style={{marginTop:8}}><input style={{flex:1}} value={t} onChange={e=>setT(e.target.value)} placeholder={t('Reply manually…')}/>
-      <button className="btn" onClick={async()=>{if(!t.trim())return;await api(`conversations/${c.id}/reply`,'POST',{text:t});setT('');loadC()}}>{t('Send')}</button></div></div>}</div>;
+      <div className="row" style={{marginTop:8}}><input style={{flex:1}} value={draft} onChange={e=>setDraft(e.target.value)} placeholder={t('Reply manually…')}/>
+      <button className="btn" onClick={async()=>{if(!draft.trim())return;await api(`conversations/${c.id}/reply`,'POST',{text:draft});setDraft('');loadC()}}>{t('Send')}</button></div></div>}</div>;
 }
 function AI({biz,reload,on}){
   const {t}=useLang();
