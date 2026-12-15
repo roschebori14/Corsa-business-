@@ -35,8 +35,10 @@ R('POST','upload-sign-public',null,async({body,ip})=>{
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
   if(limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
-  const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||''),category=String(body.category||'');
-  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!businessName.trim())return ERR('Valid email, password (8+ chars) and business name required');
+  const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
+  if(!/^\\S+@\\S+\\.\\S+$/.test(email)||password.length<8||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
+  if(businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
+  if(body.logo&&!/^https:\\/\\//i.test(String(body.logo)))return ERR('Please upload a valid business logo.');
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
   let slug=slugify(businessName); if(await get(`slugs/${slug}`))slug+='-'+Math.random().toString(36).slice(2,6);
   const uid=newId(),bid=newId();
