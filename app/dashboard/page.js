@@ -59,7 +59,7 @@ function OwnerQuickTour({onDone}){
 function Overview({link}){
   const {t}=useLang();
   const [s,setS]=useState(null);useEffect(()=>{api('stats').then(setS)},[]);if(!s)return null;
-  const items=[['Customers',s.customers],['Total bookings',s.bookings],['Upcoming',s.upcoming],['Completed',s.completed],['Cancelled',s.cancelled],['Pending requests',s.pending],['Revenue (confirmed)',xaf(s.revenue)],['Unread chats',s.unreadMessages],['Need attention',s.needsAttention],['Booked by AI',s.aiBookings]];
+  const items=[['Page visits today',s.pageVisitsToday||0],['Customers',s.customers],['Total bookings',s.bookings],['Upcoming',s.upcoming],['Completed',s.completed],['Cancelled',s.cancelled],['Pending requests',s.pending],['Revenue (confirmed)',xaf(s.revenue)],['Unread chats',s.unreadMessages],['Need attention',s.needsAttention],['Booked by AI',s.aiBookings]];
   return <><div className="card"><b>{t('Your public link:')}</b> <a href={link}>{link}</a></div><div className="grid">{items.map(([k,v])=><div className="card stat" key={k}><b>{v}</b><span>{t(k)}</span></div>)}</div></>;
 }
 function Bookings(){
