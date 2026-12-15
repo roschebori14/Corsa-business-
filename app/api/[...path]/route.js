@@ -216,7 +216,7 @@ sup('POST','super/users/:id',async({p,body,user})=>{
  if(body.status&&!['active','suspended'].includes(body.status))return ERR('Invalid account status');
  const patch={};if(body.status)patch.status=body.status;
  if(body.resetOwnerAccess===true&&target.bizId){const b=await get('businesses/'+target.bizId);if(b)await upd('businesses/'+target.bizId,{status:'suspended'});}
- await upd('users/'+p.id,patch);await audit(user,'user_update',p.id+' '+JSON.stringify(patch));return J({ok:true});
+ await upd('users/'+p.id,patch);if(patch.status==='suspended'&&target.bizId){const b=await get('businesses/'+target.bizId);if(b&&b.status!=='suspended')await upd('businesses/'+target.bizId,{status:'suspended'});}await audit(user,'user_update',p.id+' '+JSON.stringify(patch));return J({ok:true});
 });
 sup('GET','super/bookings',async()=>{
  const tree=(await get('bookings'))||{},businesses=await list('businesses'),rows=[];
