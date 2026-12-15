@@ -5,8 +5,12 @@ import {usePathname} from 'next/navigation';
 export default function TawkSupport(){
   const pathname=usePathname();
   useEffect(()=>{
-    // CORSA support is only for the public landing/general pages, never business profiles or dashboards.
-    if(pathname!=='/'&&pathname!=='/fr')return;
+    const allowed=pathname==='/'||pathname==='/fr';
+    if(!allowed){
+      if(window.Tawk_API&&typeof window.Tawk_API.hideWidget==='function')window.Tawk_API.hideWidget();
+      return;
+    }
+    if(window.Tawk_API&&typeof window.Tawk_API.showWidget==='function')window.Tawk_API.showWidget();
     if(document.getElementById('corsa-tawk-widget'))return;
     window.Tawk_API=window.Tawk_API||{};
     window.Tawk_LoadStart=new Date();
@@ -17,7 +21,6 @@ export default function TawkSupport(){
     script.charset='UTF-8';
     script.setAttribute('crossorigin','*');
     document.body.appendChild(script);
-    return ()=>{};
   },[pathname]);
   return null;
 }
