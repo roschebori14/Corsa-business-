@@ -142,11 +142,15 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   if(conv.mode==='human'||b.ai?.enabled===false||!isActive(b)){
     if(!conv.needsAttention)await notify(b,'message',`New message from ${conv.customerName}`,text); conv.needsAttention=true;
   }else{
-    if(await limited('ai-business-day:'+b.id,100,DAY)||await limited('ai-ip-business-day:'+ip+':'+b.id,20,DAY))return ERR('This business chat has reached its daily automated assistant limit. Please contact the business directly.',429);
+    if(await limited('ai-business-day:'+b.id,100,DAY)||await limited('ai-ip-business-day:'+ip+':'+b.id,20,DAY)){
+      conv.mode='human';conv.needsAttention=true;reply='The automated assistant is unavailable right now. Your message has been saved for the business team.';
+      if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
+    }else{
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
     const out=await runAssistant(b,services,hist,text); reply=out.reply; await add('ai',reply);
     if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
     else await notify(b,'message',`New chat from ${conv.customerName}`,text);
+    }
   }
   await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply});
 });
@@ -328,7 +332,7 @@ R('GET','cron/reminders',null,async({req})=>{
   const n=nowLocal(),tm=new Date(Date.now()+(Number(process.env.TZ_OFFSET_MIN||60)+1440)*60000).toISOString().slice(0,10); let sent=0;
   for(const b of await list('businesses')){ if(!isActive(b))continue;
     for(const bk of await list(`bookings/${b.id}`)){ if(bk.date===tm&&bk.status==='confirmed'&&!bk.reminded&&bk.email){
-      await sendEmail(bk.email,`Reminder: ${b.name} tomorrow`,`${bk.serviceName} on ${bk.date} at ${bk.time}.`); await upd(`bookings/${b.id}/${bk.id}`,{reminded:true}); sent++; }}}
+      const delivery=await sendEmail(bk.email,`Reminder: ${b.name} tomorrow`,`${bk.serviceName} on ${bk.date} at ${bk.time}.`); if(delivery.ok){await upd(`bookings/${b.id}/${bk.id}`,{reminded:true,remindedAt:Date.now()});sent++;}else{console.error('Booking reminder not marked sent because email delivery failed:',bk.id,delivery.reason||delivery.status||'unknown');} }}}
   return J({sent});
 });
 
