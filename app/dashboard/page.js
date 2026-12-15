@@ -8,9 +8,10 @@ function Glyph({name}){const paths={grid:'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-
 
 export default function Dash(){
   const {t}=useLang();
-  const [d,setD]=useState(null),[tab,setTab]=useState('Overview'),[unread,setUnread]=useState(0),[menuOpen,setMenuOpen]=useState(false);
+  const [d,setD]=useState(null),[tab,setTab]=useState('Overview'),[unread,setUnread]=useState(0),[menuOpen,setMenuOpen]=useState(false),[showTour,setShowTour]=useState(false);
   const load=useCallback(async()=>{try{const r=await api('me');if(!r.user||r.user.role!=='owner'){location.href='/login';return}setD(r)}catch{location.href='/login'}},[]);
   useEffect(()=>{load()},[load]);
+  useEffect(()=>{if(!d?.user?.createdAt)return;try{const fresh=Date.now()-d.user.createdAt<2*86400000;if(fresh&&localStorage.getItem('corsa-owner-tour-v1')!=='done')setShowTour(true)}catch{}},[d]);
   useEffect(()=>{if(!d)return;const t=()=>api('notifications').then(n=>setUnread(n.filter(x=>!x.read).length)).catch(()=>{});t();const i=setInterval(t,8000);return()=>clearInterval(i)},[d]);
   if(!d)return <p className="wrap">Loading…</p>;
   const {biz,billing}=d; const link=`${location.origin}/b/${biz.slug}`;
@@ -46,7 +47,14 @@ export default function Dash(){
         {tab==='Billing'&&<Billing b={billing} on={d.integrations.fapshi} reload={load}/>}</>}
       </div>
     </main>
+    {showTour&&<OwnerQuickTour onDone={()=>{try{localStorage.setItem('corsa-owner-tour-v1','done')}catch{}setShowTour(false)}}/>}
   </div>;
+}
+function OwnerQuickTour({onDone}){
+ const {t}=useLang();const [left,setLeft]=useState(30),[step,setStep]=useState(0);
+ const steps=[['Your business workspace','This is your control centre. Use the left menu to move between the tools.'],['Set up your services','Add clear service names, prices and durations so customers know what they can book.'],['Set your profile and hours','Add a strong cover image, logo, address, contact details and accurate opening hours.'],['Manage bookings and messages','Review requests, confirm or reschedule appointments, and reply to customer conversations.'],['Configure your AI and publish','Teach the assistant your policies and FAQs, then share your public business page link.']];
+ useEffect(()=>{const timer=setInterval(()=>setLeft(v=>{if(v<=1){clearInterval(timer);onDone();return 0}const next=v-1;setStep(Math.min(4,Math.floor((30-next)/6)));return next}),1000);return()=>clearInterval(timer)},[onDone]);
+ return <div className="owner-tour-backdrop"><section className="owner-tour card" role="dialog" aria-modal="true" aria-label={t('Your 30-second CORSA tour')}><div className="owner-tour-top"><span>{t('NEW OWNER QUICK TOUR')}</span><b>{left}s</b></div><div className="owner-tour-progress"><i style={{width:((30-left)/30*100)+'%'}}/></div><div className="owner-tour-count">{t('STEP')} {step+1} / 5</div><h2>{t(steps[step][0])}</h2><p>{t(steps[step][1])}</p><div className="owner-tour-bottom"><button className="text-button" onClick={onDone}>{t('Skip tour')}</button><button className="btn" onClick={()=>{if(step===4)onDone();else{setStep(x=>Math.min(4,x+1));setLeft(v=>Math.max(1,v-6))}}}>{step===4?t('Finish') : t('Next')}</button></div></section></div>;
 }
 function Overview({link}){
   const {t}=useLang();
