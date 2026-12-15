@@ -2,7 +2,7 @@
 Next.js 14 + Firebase Realtime DB (server-side via firebase-admin) + Cloudinary + Gemini (free) — deploy on Vercel.
 
 ## Deploy
-1. Create Firebase project > Realtime Database. Rules: `{"rules":{".read":false,".write":false}}` (all access goes through the server, tenant isolation is enforced in the API).
+1. Create Firebase project > Realtime Database. Publish `database.rules.json` (deny-all client access; all data access goes through the server using firebase-admin).
 2. Service account key > put values in Vercel env vars (see `.env.example`).
 3. Push to GitHub, import in Vercel, add env vars, deploy.
 4. Open `/login`, sign in with SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD -> super admin panel (first login creates the account).
@@ -21,3 +21,18 @@ Each business's own customer payment info is a text block on its public page (cu
 
 ## Not built yet
 Staff-specific calendars, customer accounts/login, WhatsApp, web push, per-business online payment collection, calendar grid view, custom domains.
+
+
+## Security configuration
+- Publish `database.rules.json` in Firebase Realtime Database. The Admin SDK uses service credentials and is not restricted by client database rules.
+- Configure a Cloudinary **signed upload preset** and set `CLOUDINARY_UPLOAD_PRESET`. In the preset, allow only JPG, PNG and WebP and set a 5 MB maximum file size. Uploads are sent only to Cloudinary's image endpoint.
+- Configure Resend with a verified sending domain and set `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL`. New owner registrations require email verification; password reset links are single-use and expire.
+- Rate limits use Firebase transactions under `rateLimits/`; daily page-view counts are stored under `pageVisitDaily/` and individual visits do not trigger email.
+- Security response headers are configured in `next.config.js`. CSP is report-only until all third-party integrations have been tested.
+
+## External operations still requiring setup
+- Configure the Cloudinary upload preset described above.
+- Confirm Resend delivery with a real recipient on the verified sender domain.
+- Configure and test scheduled Firebase backups using a protected external storage destination.
+- Add an error-monitoring DSN if a hosted monitoring provider is selected.
+- Run a small Fapshi live payment only with an authorized test transaction and verify the receipt and paid-through date.
