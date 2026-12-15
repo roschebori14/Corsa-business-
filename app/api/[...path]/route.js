@@ -7,7 +7,9 @@ import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/
 import {notify,sendEmail} from '@/lib/notify';
 import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
-import {initiate,fapshiReady} from '@/lib/fapshi';
+import {initiate,fapshiReady,initiateWithCredentials,validFapshiBase} from '@/lib/fapshi';
+import {encryptSecret,paymentEncryptionReady} from '@/lib/payment-secrets.js';
+import {applyBusinessPayment} from '@/lib/business-billing.js';
 import {applyPayment} from '@/lib/billing';
 import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
 import {slugifyBusinessName as slugify} from '@/lib/slug.js';
@@ -61,7 +63,7 @@ async function syncDirectory(biz){
   await upd('',writes);
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
-const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
+const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',onlinePayments:!!b.paymentGateway?.enabled,
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
@@ -280,11 +282,36 @@ const customerBooking=async(bizId,id,token)=>{
   if(!record||record.expiresAt<Date.now())return null;
   return verifyAccessToken(token,record.tokenHash)?await get(`bookings/${bizId}/${id}`):null;
 };
+R('POST','public/:slug/booking/:id/pay',null,async({p,body,ip})=>{
+  if(await limited('business-pay:'+ip,8,3600000))return ERR('Too many payment attempts. Try again later.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(booking.paymentStatus==='paid')return ERR('This booking has already been paid.',409);
+  const stored=b.paymentGateway;if(!stored?.enabled||!stored.apiUser||!stored.apiKey)return ERR('Online payments are not configured by this business.',501);
+  const amount=Math.round(Number(booking.price));if(!Number.isSafeInteger(amount)||amount<100)return ERR('This booking amount is not eligible for online payment.',400);
+  const credentials={apiUser:(await import('@/lib/payment-secrets.js')).decryptSecret(stored.apiUser),apiKey:(await import('@/lib/payment-secrets.js')).decryptSecret(stored.apiKey),baseUrl:stored.baseUrl};
+  const manageUrl=(process.env.APP_URL||'https://corsa-business.vercel.app')+'/booking/manage?slug='+encodeURIComponent(b.slug)+'&id='+encodeURIComponent(p.id)+'&token='+encodeURIComponent(body.token);
+  const payment=await initiateWithCredentials(credentials,{amount,email:booking.email||undefined,redirectUrl:manageUrl+'&paid=1',userId:b.id,externalId:'booking-'+p.id,message:'Payment for '+booking.serviceName+' at '+b.name});
+  if(!payment.transId||!payment.link)return ERR('The payment provider did not return a checkout link.',502);
+  await set('businessPayments/'+b.id+'/'+payment.transId,{transId:payment.transId,bizId:b.id,bookingId:p.id,amount,status:'CREATED',createdAt:Date.now()});
+  await set('businessPaymentIndex/'+payment.transId,{bizId:b.id,bookingId:p.id,createdAt:Date.now()});
+  await upd('bookings/'+b.id+'/'+p.id,{lastBusinessPaymentTransId:payment.transId});
+  return J({ok:true,link:payment.link,transId:payment.transId});
+});
+R('POST','public/:slug/booking/:id/verify-payment',null,async({p,body,ip})=>{
+  if(await limited('business-pay-verify:'+ip,20,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b)return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  const transId=String(body.transId||booking.lastBusinessPaymentTransId||'');
+  const index=transId&&await get('businessPaymentIndex/'+transId);
+  if(!index||index.bizId!==b.id||index.bookingId!==p.id)return ERR('Payment transaction not found.',404);
+  try{return J(await applyBusinessPayment(transId))}catch(error){console.error('Business payment verification failed:',error);return J({status:'PENDING'})}
+});
 R('GET','public/:slug/booking/:id',null,async({p,q})=>{
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
   const booking=await customerBooking(b.id,p.id,q.get('token'));
   if(!booking)return ERR('Booking access link is invalid or expired.',403);
-  return J({booking:{id:booking.id,serviceId:booking.serviceId,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName}});
+  return J({booking:{id:booking.id,serviceId:booking.serviceId,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName,price:booking.price,paymentStatus:booking.paymentStatus||'unpaid',onlinePayments:!!b.paymentGateway?.enabled}});
 });
 R('POST','public/:slug/booking/:id/cancel',null,async({p,body,ip})=>{
   if(await limited('customer-cancel:'+ip,8,3600000))return ERR('Too many requests.',429);
@@ -358,6 +385,17 @@ owner('POST','push/subscription',async({biz,body,user})=>{
 owner('DELETE','push/subscription',async({biz,body,user})=>{
   const endpoint=String(body.endpoint||'');if(!endpoint.startsWith('https://'))return ERR('Invalid push endpoint.');
   const id=subscriptionId(endpoint);await del('pushSubscriptions/'+biz.id+'/'+id);await audit(user,'push_subscription_removed',id);return J({ok:true});
+});
+owner('GET','payment-gateway',async({biz})=>J({configured:!!(biz.paymentGateway?.apiUser&&biz.paymentGateway?.apiKey),enabled:biz.paymentGateway?.enabled===true,baseUrl:biz.paymentGateway?.baseUrl||'https://sandbox.fapshi.com',encryptionReady:paymentEncryptionReady()}));
+owner('PUT','payment-gateway',async({biz,body,user})=>{
+  if(!paymentEncryptionReady())return ERR('Business payment encryption is not configured by CORSA.',501);
+  const apiUser=String(body.apiUser||'').trim(),apiKey=String(body.apiKey||'').trim(),baseUrl=String(body.baseUrl||'');
+  if(apiUser.length<3||apiUser.length>160||apiKey.length<8||apiKey.length>300||!validFapshiBase(baseUrl))return ERR('Enter valid Fapshi credentials and choose the sandbox or live environment.');
+  await upd('businesses/'+biz.id,{paymentGateway:{apiUser:encryptSecret(apiUser),apiKey:encryptSecret(apiKey),baseUrl,enabled:true,updatedAt:Date.now()}});
+  await audit(user,'business_payment_gateway_updated',baseUrl);return J({ok:true,configured:true,enabled:true});
+});
+owner('DELETE','payment-gateway',async({biz,user})=>{
+  await del('businesses/'+biz.id+'/paymentGateway');await audit(user,'business_payment_gateway_disabled');return J({ok:true});
 });
 owner('GET','stats',async({biz})=>{
   const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
@@ -606,7 +644,8 @@ owner('POST','billing/verify',async({biz,body})=>{
 });
 const fapshiHook=async({body})=>{
   const id=body?.transId; if(!id||typeof id!=='string')return J({ok:true});
-  try{await applyPayment(id)}catch(e){console.error(e)} return J({ok:true});
+  try{await applyPayment(id)}catch(e){console.error(e)}
+  try{await applyBusinessPayment(id)}catch(e){console.error('Business payment webhook verification failed:',e)} return J({ok:true});
 };
 R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshiHook);
 R('GET','cron/reminders',null,async({req})=>{
