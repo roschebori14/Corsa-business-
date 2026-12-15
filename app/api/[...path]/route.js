@@ -198,7 +198,9 @@ sup('POST','super/businesses/:id',async({p,body,user})=>{
   if(body.approve===true){patch.status='active';patch.verified=true;patch.verifiedAt=Date.now();patch.verifiedBy=user.email;}
   if(body.revokeVerification===true){patch.verified=false;patch.verifiedAt=null;patch.verifiedBy=null;}
   if(body.addMonths)patch.paidUntil=Math.max(Date.now(),b.paidUntil||0)+Number(body.addMonths)*30*DAY;
-  if(body.addTrialDays)patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt)+Number(body.addTrialDays)*DAY;
+  if(body.addTrialDays)patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+Number(body.addTrialDays)*DAY;
+  for(const k of ['name','category','description','address','phone','email','ownerName'])if(typeof body[k]==='string'&&body[k].length<=(k==='description'?1500: k==='address'?240:160))patch[k]=body[k].trim();
+  if(body.setPaidUntil!==undefined&&Number.isFinite(Number(body.setPaidUntil)))patch.paidUntil=Math.max(0,Number(body.setPaidUntil));
   await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
 
