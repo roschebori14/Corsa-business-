@@ -43,8 +43,6 @@ async function audit(u,action,detail){
     return Object.fromEntries(kept);
   });
 }
-const indexWords=value=>[...new Set(String(value||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean).flatMap(word=>Array.from({length:Math.min(word.length,20)-1},(_,i)=>word.slice(0,i+2))))];
-const indexKey=value=>String(value||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'other';
 async function syncDirectory(biz){
   if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id){const old=await get('directory/'+biz.id);for(const token of old?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);for(const token of old?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);if(old?.categoryKey)await del('directoryCategory/'+old.categoryKey+'/'+biz.id);await del('directory/'+biz.id);}return;}
   const previous=await get('directory/'+biz.id);
