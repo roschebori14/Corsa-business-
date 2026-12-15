@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import {get,set,upd,del,list,newId} from '@/lib/fb';
+import {get,set,upd,del,list,newId,db} from '@/lib/fb';
 import {issue,logout,me} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail} from '@/lib/notify';
@@ -26,7 +26,7 @@ const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
 R('POST','upload-sign-public',null,async({body,ip})=>{
-  if(limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
+  if(await limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
   const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env;if(!c||!k||!s)return ERR('Logo upload is temporarily unavailable.',501);
   const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex');return J({cloud:c,key:k,ts,folder,sig});
 });
@@ -34,7 +34,7 @@ R('POST','upload-sign-public',null,async({body,ip})=>{
 
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
-  if(limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
+  if(await limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
   const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
   if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
@@ -50,7 +50,7 @@ R('POST','auth/register',null,async({body,ip})=>{
   return J({ok:true,pendingApproval:true});
 });
 R('POST','auth/login',null,async({body,ip})=>{
-  if(limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
+  if(await limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
   const email=String(body.email||'').trim().toLowerCase(); let uid=await get(`userByEmail/${emailKey(email)}`);
   if(!uid&&process.env.SUPER_ADMIN_EMAIL&&email===process.env.SUPER_ADMIN_EMAIL.toLowerCase()&&body.password===process.env.SUPER_ADMIN_PASSWORD){
     uid=newId(); await set(`users/${uid}`,{id:uid,email,passHash:await bcrypt.hash(body.password,10),role:'super',status:'active',createdAt:Date.now()}); await set(`userByEmail/${emailKey(email)}`,uid);
@@ -87,21 +87,23 @@ R('GET','public/directory',null,async({q})=>{
 
 // ---------- public (customer)
 R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
-R('POST','public/:slug/visit',null,async({p,body,ip})=>{
-  if(limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
+R('POST','public/:slug/visit',null,async({p,ip})=>{
+  if(await limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
-  const session=String(body.session||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
-  if(session.length<12)return ERR('Invalid visit session');
-  const key=crypto.createHash('sha256').update(session).digest('hex').slice(0,32);
-  const prior=await get('pageVisits/'+b.id+'/'+key);
-  if(prior&&Date.now()-prior.at<20*60*1000)return J({ok:true,repeat:true});
-  const visit={at:Date.now(),session:key,source:String(body.source||'direct').slice(0,100),device:String(body.device||'unknown').slice(0,30)};
-  await set('pageVisits/'+b.id+'/'+key,visit);
-  await notify(b,'page_visit','New visitor on your public page',`Someone visited your CORSA Business page. Source: ${visit.source}. Device: ${visit.device}.`);
-  return J({ok:true});
+  const day=nowLocal().date,ref=db().ref('pageVisitDaily/'+b.id+'/'+day);
+  const result=await ref.transaction(v=>({count:(Number(v?.count)||0)+1,updatedAt:Date.now()}));
+  if(!result.committed)return ERR('Could not record visit',503);
+  const noticeRef=db().ref('pageVisitDailyNotices/'+b.id+'/'+day);
+  const notice=await noticeRef.transaction(v=>v||{createdAt:Date.now()});
+  if(notice.committed&&!notice.snapshot.val()?.sent){
+    await noticeRef.update({sent:true});
+    const id='visits-'+day;
+    await set('notifications/'+b.id+'/'+id,{id,type:'page_visits',title:'Your public page is getting visitors',body:'Your daily visitor count is available in your dashboard overview.',read:false,createdAt:Date.now()});
+  }
+  return J({ok:true,count:result.snapshot.val()?.count||1});
 });
 R('POST','public/:slug/reviews',null,async({p,body,ip})=>{
- if(limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
+ if(await limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
  const name=String(body.name||'').trim().slice(0,80),comment=String(body.comment||'').trim().slice(0,1200),rating=Number(body.rating);
  if(!name||comment.length<10||!Number.isInteger(rating)||rating<1||rating>5)return ERR('Enter your name, a rating and a review of at least 10 characters.');
@@ -113,7 +115,7 @@ R('GET','public/:slug/slots',null,async({p,q})=>{
   const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s?await slots(b,s,q.get('date')):[]});
 });
 R('POST','public/:slug/book',null,async({p,body,ip})=>{
-  if(limited('book'+ip,10))return ERR('Too many requests',429);
+  if(await limited('book'+ip,10))return ERR('Too many requests',429);
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Business is not approved for public bookings',404);
   const r=await createBooking(b,{...body,source:'web'}); if(!r.ok)return ERR(r.error,409);
   if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}`);
@@ -126,8 +128,8 @@ R('GET','public/:slug/chat',null,async({p,q})=>{
   return J({messages:(await list(`messages/${b.id}/${c}`)).sort((x,y)=>x.at-y.at).map(m=>({from:m.from,text:m.text,at:m.at}))});
 });
 R('POST','public/:slug/chat',null,async({p,body,ip})=>{
-  if(limited('chat'+ip,15))return ERR('Slow down',429);
-  const b=await bizBySlug(p.slug); if(!b||b.status==='suspended')return ERR('Not found',404);
+  if(await limited('chat'+ip,15))return ERR('Slow down',429);
+  const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Not found',404);
   const text=String(body.message||'').slice(0,1000).trim(); if(!text)return ERR('Empty');
   let cid=body.convId,conv=cid&&await get(`conversations/${b.id}/${cid}`),token=String(body.token||'');
   if(conv){const hash=crypto.createHash('sha256').update(token).digest('hex');if(!token||!conv.tokenHash||hash!==conv.tokenHash)return ERR('Conversation access expired. Start a new chat.',403)}
@@ -140,6 +142,7 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   if(conv.mode==='human'||b.ai?.enabled===false||!isActive(b)){
     if(!conv.needsAttention)await notify(b,'message',`New message from ${conv.customerName}`,text); conv.needsAttention=true;
   }else{
+    if(await limited('ai-business-day:'+b.id,100,DAY)||await limited('ai-ip-business-day:'+ip+':'+b.id,20,DAY))return ERR('This business chat has reached its daily automated assistant limit. Please contact the business directly.',429);
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
     const out=await runAssistant(b,services,hist,text); reply=out.reply; await add('ai',reply);
     if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
