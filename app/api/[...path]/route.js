@@ -357,8 +357,17 @@ owner('GET','calendar',async({biz,q})=>{
 owner('POST','bookings/:id/assign',async({biz,p,body,user})=>{
   const booking=await get('bookings/'+biz.id+'/'+p.id);if(!booking)return ERR('Booking not found.',404);
   const staffId=String(body.staffId||'');
-  if(staffId){const member=await get('staff/'+biz.id+'/'+staffId);if(!member||member.active===false)return ERR('Choose an active staff member.',400);}
-  await upd('bookings/'+biz.id+'/'+p.id,{staffId:staffId||null,staffName:staffId?(await get('staff/'+biz.id+'/'+staffId)).name:null,assignedAt:Date.now()});
+  let member=null;
+  if(staffId){
+    member=await get('staff/'+biz.id+'/'+staffId);if(!member||member.active===false)return ERR('Choose an active staff member.',400);
+    const weekday=dayOf(booking.date),hours=member.availability?.[weekday];
+    const start=Number(String(booking.time).slice(0,2))*60+Number(String(booking.time).slice(3,5)),end=start+Number(booking.duration||30);
+    const toMinutes=v=>Number(String(v).slice(0,2))*60+Number(String(v).slice(3,5));
+    if(!hours||hours.closed===true||!validClock(hours.open)||!validClock(hours.close)||start<toMinutes(hours.open)||end>toMinutes(hours.close))return ERR('This appointment falls outside the staff member’s working hours.',409);
+    const conflict=(await list('bookings/'+biz.id)).some(other=>other.id!==booking.id&&other.staffId===staffId&&other.date===booking.date&&['pending','confirmed'].includes(other.status)&&start<toMinutes(other.time)+Number(other.duration||30)&&end>toMinutes(other.time));
+    if(conflict)return ERR('This staff member already has an overlapping appointment.',409);
+  }
+  await upd('bookings/'+biz.id+'/'+p.id,{staffId:staffId||null,staffName:member?.name||null,assignedAt:Date.now()});
   await audit(user,'booking_staff_assignment',p.id+' -> '+(staffId||'unassigned'));return J({ok:true});
 });
 owner('GET','customers/:key/bookings',async({biz,p})=>{
