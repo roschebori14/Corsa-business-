@@ -1,0 +1,30 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "bookings": {
+      "$bizId": {
+        ".indexOn": [
+          "createdAt"
+        ]
+      }
+    },
+    "customers": {
+      "$bizId": {
+        ".indexOn": [
+          "lastBooking"
+        ]
+      }
+    },
+    "directory": {
+      ".indexOn": [
+        "createdAt"
+      ]
+    },
+    "rateLimits": {
+      ".indexOn": [
+        "expiresAt"
+      ]
+    }
+  }
+}

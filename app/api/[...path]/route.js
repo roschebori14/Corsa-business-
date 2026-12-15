@@ -1,40 +1,87 @@
 import {NextResponse} from 'next/server';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import {get,set,upd,del,list,newId} from '@/lib/fb';
-import {issue,logout,me} from '@/lib/auth';
+import {get,set,upd,del,list,newId,db} from '@/lib/fb';
+import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail} from '@/lib/notify';
 import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
-import {initiate,fapshiReady} from '@/lib/fapshi';
+import {initiate,fapshiReady,initiateWithCredentials,validFapshiBase} from '@/lib/fapshi';
+import {encryptSecret,decryptSecret,paymentEncryptionReady} from '@/lib/payment-secrets.js';
+import {applyBusinessPayment} from '@/lib/business-billing.js';
 import {applyPayment} from '@/lib/billing';
+import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
+import {slugifyBusinessName as slugify} from '@/lib/slug.js';
+import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
+import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
+import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
+import {matchesVerifiedCustomerEmail,validCustomerRegistration,normalizeCustomerEmail} from '@/lib/customer-accounts.js';
+import {reportError} from '@/lib/monitoring.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
 const ERR=(m,s=400)=>J({error:m},s);
 const DAY=86400000;
 const emailKey=e=>e.toLowerCase().replace(/[.#$\[\]\/]/g,'_');
-const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'business';
+async function issueEmailToken(uid,type,ttl=86400000){
+  const token=crypto.randomBytes(32).toString('hex'),hash=crypto.createHash('sha256').update(token).digest('hex');
+  await set('emailActionTokens/'+hash,{uid,type,createdAt:Date.now(),expiresAt:Date.now()+ttl,usedAt:0});
+  return token;
+}
+async function sendActionLink(email,uid,type){
+  const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');
+  const path=type.includes('verify')?'verify-email':'reset-password';
+  const subject=type.includes('verify')?'Verify your CORSA Business email':'Reset your CORSA Business password';
+  const body='Open this link: '+base+'/'+path+'?token='+token+'\nThis link expires in 24 hours.';
+  return sendEmail(email,subject,body);
+}
 const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map(d=>[d,{open:'08:00',close:'18:00',closed:d==='sun'}]));
-const audit=(u,action,detail)=>set(`audit/${newId()}`,{at:Date.now(),by:u?.email||'anon',action,detail:detail||''});
+async function audit(u,action,detail){
+  const ref=db().ref('audit');
+  const record={at:Date.now(),by:u?.email||'anon',action,detail:detail||''};
+  await ref.transaction(current=>{
+    const rows=current&&typeof current==='object'?current:{};
+    rows[newId()]=record;
+    const cutoff=Date.now()-90*DAY;
+    const kept=Object.entries(rows).filter(([,v])=>Number(v?.at)>=cutoff).sort((a,b)=>Number(b[1]?.at)-Number(a[1]?.at)).slice(0,1000);
+    return Object.fromEntries(kept);
+  });
+}
+async function syncDirectory(biz){
+  if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id){const old=await get('directory/'+biz.id);for(const token of old?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);for(const token of old?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);if(old?.categoryKey)await del('directoryCategory/'+old.categoryKey+'/'+biz.id);await del('directory/'+biz.id);}return;}
+  const previous=await get('directory/'+biz.id);
+  for(const token of previous?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);
+  for(const token of previous?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);
+  if(previous?.categoryKey)await del('directoryCategory/'+previous.categoryKey+'/'+biz.id);
+  const searchTokens=indexWords([biz.name,biz.description,biz.category,...Object.values(biz.socials||{})].join(' '));
+  const locationTokens=indexWords(biz.address),categoryKey=indexKey(biz.category||'Other');
+  const row={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address,...Object.values(biz.socials||{})].join(' ').toLowerCase(),searchTokens,locationTokens,categoryKey};
+  await set('directory/'+biz.id,row);
+  const writes={};for(const token of searchTokens)writes['directorySearch/'+token+'/'+biz.id]=true;
+  for(const token of locationTokens)writes['directoryLocation/'+token+'/'+biz.id]=true;
+  writes['directoryCategory/'+categoryKey+'/'+biz.id]=true;
+  await upd('',writes);
+}
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
-const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
+const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',onlinePayments:!!b.paymentGateway?.enabled,
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
-R('POST','upload-sign-public',null,async({body,ip})=>{
-  if(limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
-  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env;if(!c||!k||!s)return ERR('Logo upload is temporarily unavailable.',501);
-  const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex');return J({cloud:c,key:k,ts,folder,sig});
+R('GET','push/vapid-public',null,async()=>J({configured:webPushReady(),publicKey:webPushPublicKey()||null}));
+R('POST','upload-sign-public',null,async({ip})=>{
+  if(await limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
+  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
+  if(!c||!k||!s||!p)return ERR('Secure image uploads are not configured. Contact CORSA support.',501);
+  const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),params=`folder=${folder}&timestamp=${ts}&upload_preset=${p}`,sig=crypto.createHash('sha1').update(params+s).digest('hex');
+  return J({cloud:c,key:k,ts,folder,preset:p,sig,resourceType:'image'});
 });
-
 
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
-  if(limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
+  if(await limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
   const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
   if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
@@ -45,12 +92,13 @@ R('POST','auth/register',null,async({body,ip})=>{
   const uid=newId(),bid=newId();
   const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
-  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',createdAt:Date.now()});
-  await set(`userByEmail/${emailKey(email)}`,uid); await issue({id:uid}); await audit({email},'register',bid);
-  return J({ok:true,pendingApproval:true});
+  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:false,createdAt:Date.now()});
+  await set(`userByEmail/${emailKey(email)}`,uid); await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
+  const delivery=await sendActionLink(email,uid,'verify');
+  return J({ok:true,pendingApproval:true,verificationRequired:true,emailSent:!!delivery.ok});
 });
 R('POST','auth/login',null,async({body,ip})=>{
-  if(limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
+  if(await limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
   const email=String(body.email||'').trim().toLowerCase(); let uid=await get(`userByEmail/${emailKey(email)}`);
   if(!uid&&process.env.SUPER_ADMIN_EMAIL&&email===process.env.SUPER_ADMIN_EMAIL.toLowerCase()&&body.password===process.env.SUPER_ADMIN_PASSWORD){
     uid=newId(); await set(`users/${uid}`,{id:uid,email,passHash:await bcrypt.hash(body.password,10),role:'super',status:'active',createdAt:Date.now()}); await set(`userByEmail/${emailKey(email)}`,uid);
@@ -58,9 +106,94 @@ R('POST','auth/login',null,async({body,ip})=>{
   const u=uid&&await get(`users/${uid}`);
   if(!u||!(await bcrypt.compare(body.password||'',u.passHash))){await audit({email},'login_failed');return ERR('Invalid email or password',401)}
   if(u.status==='suspended')return ERR('Account suspended',403);
+  if(u.role==='owner'&&u.emailVerified===false)return ERR('Please verify your email before signing in. Request a new verification link if needed.',403);
   await issue(u); await audit(u,'login'); return J({ok:true,role:u.role});
 });
-R('POST','auth/logout',null,async()=>{logout();return J({ok:true})});
+R('POST','auth/resend-verification',null,async({body,ip})=>{
+  if(await limited('verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  if(u&&u.role==='owner'&&u.emailVerified!==true){const sent=await sendActionLink(email,uid,'verify');return J({ok:true,emailSent:!!sent.ok});}
+  return J({ok:true});
+});
+R('POST','auth/verify-email',null,async({body,ip})=>{
+  if(await limited('verify-token:'+ip,20,3600000))return ERR('Too many attempts',429);
+  const token=String(body.token||'');if(!/^[a-f0-9]{64}$/.test(token))return ERR('Invalid or expired verification link',400);
+  const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
+  const claim=await ref.transaction(v=>v&&['verify','customer-verify'].includes(v.type)&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This verification link is invalid, expired or already used.',400);
+  if(record.type==='customer-verify'){
+    const customer=await get('customerUsers/'+record.uid);if(!customer)return ERR('Customer account not found',404);
+    await upd('customerUsers/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
+    await del('emailActionTokens/'+hash);await audit(customer,'customer_email_verified');return J({ok:true,customer:true});
+  }
+  const u=await get('users/'+record.uid);if(!u)return ERR('Account not found',404);
+  await upd('users/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
+  if(u.bizId)await upd('businesses/'+u.bizId,{emailVerified:true,emailVerifiedAt:Date.now()});
+  await del('emailActionTokens/'+hash);await audit(u,'email_verified');return J({ok:true});
+});
+R('POST','auth/forgot-password',null,async({body,ip})=>{
+  if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');await sendEmail(email,'Reset your CORSA Business password','Open this link: '+base+'/reset-password?token='+token+'\nThis link expires in one hour.');}
+  return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
+});
+R('POST','auth/reset-password',null,async({body,ip})=>{
+  if(await limited('reset:'+ip,8,3600000))return ERR('Too many attempts. Try again later.',429);
+  const token=String(body.token||''),password=String(body.password||'');if(!/^[a-f0-9]{64}$/.test(token)||password.length<10||password.length>128)return ERR('Use a valid reset link and a password of at least 10 characters.');
+  const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
+  const claim=await ref.transaction(v=>v&&v.type==='reset'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This reset link is invalid, expired or already used.',400);
+  await upd('users/'+record.uid,{passHash:await bcrypt.hash(password,12),passwordChangedAt:Date.now()});
+  await del('emailActionTokens/'+hash);await audit({id:record.uid},'password_reset');return J({ok:true});
+});
+R('POST','auth/change-password',null,async({body,user,ip})=>{
+  if(!user)return ERR('Unauthorized',401);if(await limited('password-change:'+user.id,5,3600000))return ERR('Too many attempts.',429);
+  const current=String(body.currentPassword||''),next=String(body.newPassword||'');
+  if(next.length<10||next.length>128)return ERR('New password must be 10 to 128 characters.');
+  const fresh=await get('users/'+user.id);if(!fresh||!(await bcrypt.compare(current,fresh.passHash)))return ERR('Current password is incorrect.',403);
+  await upd('users/'+user.id,{passHash:await bcrypt.hash(next,12),passwordChangedAt:Date.now()});
+  await audit(fresh,'password_changed');return J({ok:true});
+});
+
+R('POST','customer/register',null,async({body,ip})=>{
+  if(await limited('customer-register:'+ip,5,3600000))return ERR('Too many attempts. Try again later.',429);
+  const email=normalizeCustomerEmail(body.email),password=String(body.password||''),name=String(body.name||'').trim(),phone=String(body.phone||'').trim();
+  if(!validCustomerRegistration({email,password,name,phone}))return ERR('Enter your name, a valid email, phone number and a password of at least 10 characters.');
+  const emailId=emailKey(email),id=newId();
+  const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
+  if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
+  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',emailVerified:false,createdAt:Date.now()};
+  await set('customerUsers/'+id,row);
+  const delivery=await sendActionLink(email,id,'customer-verify');await audit({email},'customer_registered',id);
+  return J({ok:true,verificationRequired:true,emailSent:!!delivery.ok});
+});
+R('POST','customer/resend-verification',null,async({body,ip})=>{
+  if(await limited('customer-verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
+  if(u&&u.emailVerified!==true)await sendActionLink(email,id,'customer-verify');
+  return J({ok:true});
+});
+R('POST','customer/login',null,async({body,ip})=>{
+  if(await limited('customer-login:'+ip,10,600000))return ERR('Too many attempts. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
+  if(!u||u.status==='suspended'||!(await bcrypt.compare(String(body.password||''),u.passHash||'')))return ERR('Invalid email or password.',401);
+  if(u.emailVerified!==true)return ERR('Please verify your email before signing in. Request a new verification link.',403);
+  await issueCustomer(u);await audit({email},'customer_login',id);
+  return J({ok:true,customer:{id:u.id,name:u.name,email:u.email,phone:u.phone||''}});
+});
+R('POST','customer/logout',null,async()=>{await logoutCustomer();return J({ok:true})});
+R('GET','customer/me','customer',async({user})=>J({customer:{id:user.id,name:user.name,email:user.email,phone:user.phone||''}}));
+R('GET','customer/bookings','customer',async({user})=>{
+  const businesses=await list('businesses'),matches=[];
+  const email=String(user.email||'').toLowerCase();
+  for(const biz of businesses)for(const booking of await list('bookings/'+biz.id)){
+    if(matchesVerifiedCustomerEmail(booking,email))matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
+  }
+  matches.sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0));
+  return J({bookings:matches.slice(0,200),total:matches.length});
+});
+
+R('POST','auth/logout',null,async()=>{await logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
   if(!user)return J({user:null});
   const biz=user.bizId?await get(`businesses/${user.bizId}`):null;
@@ -70,38 +203,60 @@ R('GET','me',null,async({user})=>{
 
 // ---------- public business directory
 R('GET','public/directory',null,async({q})=>{
-  const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100);
-  const category=String(q.get('category')||'').trim().toLowerCase().slice(0,80);
-  const location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
-  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1));
+  const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  let businesses=(await list('businesses')).filter(b=>b.status==='active'&&b.slug&&b.name);
-  businesses=businesses.filter(b=>{
-    const hay=[b.name,b.description,b.category,b.address,...Object.values(b.socials||{})].join(' ').toLowerCase();
-    return (!query||hay.includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location));
-  });
-  businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
-  const total=businesses.length,items=businesses.slice((page-1)*limit,page*limit).map(b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0}));
-  return J({items,total,page,limit,pages:Math.ceil(total/limit)});
+  if(Number(await get('directoryMeta/indexVersion')||0)<2){
+    for(const biz of await list('businesses'))await syncDirectory(biz);
+    await set('directoryMeta/indexVersion',2);
+    await set('directoryMeta/backfilledAt',Date.now());
+  }
+  const toItem=b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0});
+  if(!query&&!category&&!location){
+    const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
+    let ref=db().ref('directory').orderByChild('createdAt');
+    if(cursor&&parts.length===2&&/^\d+$/.test(parts[0])&&parts[1])ref=ref.endBefore(Number(parts[0]),parts[1]);
+    const snap=await ref.limitToLast(limit+1).get();
+    const rows=Object.entries(snap.val()||{}).map(([id,v])=>({...v,id})).sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
+    const hasMore=rows.length>limit,items=rows.slice(0,limit),last=items[items.length-1];
+    return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(last.createdAt)+'~'+last.id:null});
+  }
+  const queryTokens=indexWords(query),locationTokens=indexWords(location),categoryKey=category?indexKey(category):'';
+  const indexPaths=[...queryTokens.map(t=>'directorySearch/'+t),...locationTokens.map(t=>'directoryLocation/'+t),...(categoryKey?['directoryCategory/'+categoryKey]:[])];
+  let candidateIds=null;
+  for(const path of indexPaths){
+    const ids=Object.keys((await get(path))||{});
+    candidateIds=candidateIds===null?new Set(ids):new Set(ids.filter(id=>candidateIds.has(id)));
+    if(!candidateIds.size)break;
+  }
+  if(candidateIds===null)candidateIds=new Set();
+  const businesses=[];
+  for(const id of candidateIds){const b=await get('directory/'+id);if(b&&(!categoryKey||b.categoryKey===categoryKey)&&queryTokens.every(t=>(b.searchTokens||[]).includes(t))&&locationTokens.every(t=>(b.locationTokens||[]).includes(t)))businesses.push(b);}
+  businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
+  const cursor=String(q.get('cursor')||'');
+  const remaining=cursor?businesses.filter(b=>isAfterDirectoryCursor(b,cursor)):businesses;
+  const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
+  return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(Number(last.verified===true))+'~'+String(last.createdAt)+'~'+last.id:null});
 });
 
 // ---------- public (customer)
 R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
-R('POST','public/:slug/visit',null,async({p,body,ip})=>{
-  if(limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
+R('POST','public/:slug/visit',null,async({p,ip})=>{
+  if(await limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
-  const session=String(body.session||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
-  if(session.length<12)return ERR('Invalid visit session');
-  const key=crypto.createHash('sha256').update(session).digest('hex').slice(0,32);
-  const prior=await get('pageVisits/'+b.id+'/'+key);
-  if(prior&&Date.now()-prior.at<20*60*1000)return J({ok:true,repeat:true});
-  const visit={at:Date.now(),session:key,source:String(body.source||'direct').slice(0,100),device:String(body.device||'unknown').slice(0,30)};
-  await set('pageVisits/'+b.id+'/'+key,visit);
-  await notify(b,'page_visit','New visitor on your public page',`Someone visited your CORSA Business page. Source: ${visit.source}. Device: ${visit.device}.`);
-  return J({ok:true});
+  const day=nowLocal(b).date,ref=db().ref('pageVisitDaily/'+b.id+'/'+day);
+  const result=await ref.transaction(v=>({count:(Number(v?.count)||0)+1,updatedAt:Date.now()}));
+  if(!result.committed)return ERR('Could not record visit',503);
+  const noticeRef=db().ref('pageVisitDailyNotices/'+b.id+'/'+day);
+  const notice=await noticeRef.transaction(v=>v||{createdAt:Date.now()});
+  if(notice.committed&&!notice.snapshot.val()?.sent){
+    await noticeRef.update({sent:true});
+    const id='visits-'+day;
+    await set('notifications/'+b.id+'/'+id,{id,type:'page_visits',title:'Your public page is getting visitors',body:'Your daily visitor count is available in your dashboard overview.',read:false,createdAt:Date.now()});
+  }
+  return J({ok:true,count:result.snapshot.val()?.count||1});
 });
 R('POST','public/:slug/reviews',null,async({p,body,ip})=>{
- if(limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
+ if(await limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
  const name=String(body.name||'').trim().slice(0,80),comment=String(body.comment||'').trim().slice(0,1200),rating=Number(body.rating);
  if(!name||comment.length<10||!Number.isInteger(rating)||rating<1||rating>5)return ERR('Enter your name, a rating and a review of at least 10 characters.');
@@ -113,11 +268,72 @@ R('GET','public/:slug/slots',null,async({p,q})=>{
   const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s?await slots(b,s,q.get('date')):[]});
 });
 R('POST','public/:slug/book',null,async({p,body,ip})=>{
-  if(limited('book'+ip,10))return ERR('Too many requests',429);
+  if(await limited('book'+ip,10))return ERR('Too many requests',429);
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Business is not approved for public bookings',404);
   const r=await createBooking(b,{...body,source:'web'}); if(!r.ok)return ERR(r.error,409);
-  if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}`);
-  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName}});
+  const accessToken=crypto.randomBytes(32).toString('hex'),tokenHash=hashAccessToken(accessToken);
+  await set(`bookingAccess/${b.id}/${r.booking.id}`,{tokenHash,createdAt:Date.now(),expiresAt:Date.now()+180*DAY});
+  const manageUrl=`${(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'')}/booking/manage?slug=${encodeURIComponent(b.slug)}&id=${encodeURIComponent(r.booking.id)}&token=${accessToken}`;
+  if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}\nManage, reschedule or cancel: ${manageUrl}`);
+  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),id:r.booking.id,status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName},manageUrl});
+});
+const customerBooking=async(bizId,id,token)=>{
+  if(!isValidBookingId(id)||typeof token!=='string')return null;
+  const record=await get(`bookingAccess/${bizId}/${id}`);
+  if(!record||record.expiresAt<Date.now())return null;
+  return verifyAccessToken(token,record.tokenHash)?await get(`bookings/${bizId}/${id}`):null;
+};
+R('POST','public/:slug/booking/:id/pay',null,async({p,body,ip})=>{
+  if(await limited('business-pay:'+ip,8,3600000))return ERR('Too many payment attempts. Try again later.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(booking.paymentStatus==='paid')return ERR('This booking has already been paid.',409);
+  const stored=b.paymentGateway;if(!stored?.enabled||!stored.apiUser||!stored.apiKey)return ERR('Online payments are not configured by this business.',501);
+  const amount=Math.round(Number(booking.price));if(!Number.isSafeInteger(amount)||amount<100)return ERR('This booking amount is not eligible for online payment.',400);
+  const credentials={apiUser:decryptSecret(stored.apiUser),apiKey:decryptSecret(stored.apiKey),baseUrl:stored.baseUrl};
+  const manageUrl=(process.env.APP_URL||'https://corsa-business.vercel.app')+'/booking/manage?slug='+encodeURIComponent(b.slug)+'&id='+encodeURIComponent(p.id)+'&token='+encodeURIComponent(body.token);
+  const payment=await initiateWithCredentials(credentials,{amount,email:booking.email||undefined,redirectUrl:manageUrl+'&paid=1',userId:b.id,externalId:'booking-'+p.id,message:'Payment for '+booking.serviceName+' at '+b.name});
+  if(!payment.transId||!payment.link)return ERR('The payment provider did not return a checkout link.',502);
+  await set('businessPayments/'+b.id+'/'+payment.transId,{transId:payment.transId,bizId:b.id,bookingId:p.id,amount,status:'CREATED',createdAt:Date.now()});
+  await set('businessPaymentIndex/'+payment.transId,{bizId:b.id,bookingId:p.id,createdAt:Date.now()});
+  await upd('bookings/'+b.id+'/'+p.id,{lastBusinessPaymentTransId:payment.transId});
+  return J({ok:true,link:payment.link,transId:payment.transId});
+});
+R('POST','public/:slug/booking/:id/verify-payment',null,async({p,body,ip})=>{
+  if(await limited('business-pay-verify:'+ip,20,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b)return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  const transId=String(body.transId||booking.lastBusinessPaymentTransId||'');
+  const index=transId&&await get('businessPaymentIndex/'+transId);
+  if(!index||index.bizId!==b.id||index.bookingId!==p.id)return ERR('Payment transaction not found.',404);
+  try{return J(await applyBusinessPayment(transId))}catch(error){console.error('Business payment verification failed:',error);return J({status:'PENDING'})}
+});
+R('GET','public/:slug/booking/:id',null,async({p,q})=>{
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,q.get('token'));
+  if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  return J({booking:{id:booking.id,serviceId:booking.serviceId,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName,price:booking.price,paymentStatus:booking.paymentStatus||'unpaid',onlinePayments:!!b.paymentGateway?.enabled}});
+});
+R('POST','public/:slug/booking/:id/cancel',null,async({p,body,ip})=>{
+  if(await limited('customer-cancel:'+ip,8,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(!['pending','confirmed'].includes(booking.status))return ERR('This booking can no longer be cancelled.',409);
+  await upd(`bookings/${b.id}/${p.id}`,{status:'cancelled',cancelledAt:Date.now(),cancelledBy:'customer'});
+  await del(`locks/${b.id}/${booking.date}/${p.id}`);
+  await notify(b,'booking',`Booking cancelled by customer: ${booking.customerName}`,`${booking.serviceName} on ${booking.date} at ${booking.time}`);
+  return J({ok:true});
+});
+R('POST','public/:slug/booking/:id/reschedule',null,async({p,body,ip})=>{
+  if(await limited('customer-reschedule:'+ip,8,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(!['pending','confirmed'].includes(booking.status))return ERR('This booking can no longer be rescheduled.',409);
+  const result=await reschedule(b,p.id,String(body.date||''),String(body.time||''));
+  if(!result.ok)return ERR(result.error,409);
+  await upd(`bookings/${b.id}/${p.id}`,{rescheduledBy:'customer',rescheduledAt:Date.now()});
+  await notify(b,'booking',`Booking rescheduled: ${booking.customerName}`,`New time: ${body.date} at ${body.time}`);
+  return J({ok:true});
 });
 R('GET','public/:slug/chat',null,async({p,q})=>{
   const b=await bizBySlug(p.slug),c=q.get('conv'),token=q.get('token'); if(!b||!c||!token)return J({messages:[]});
@@ -126,8 +342,8 @@ R('GET','public/:slug/chat',null,async({p,q})=>{
   return J({messages:(await list(`messages/${b.id}/${c}`)).sort((x,y)=>x.at-y.at).map(m=>({from:m.from,text:m.text,at:m.at}))});
 });
 R('POST','public/:slug/chat',null,async({p,body,ip})=>{
-  if(limited('chat'+ip,15))return ERR('Slow down',429);
-  const b=await bizBySlug(p.slug); if(!b||b.status==='suspended')return ERR('Not found',404);
+  if(await limited('chat'+ip,15))return ERR('Slow down',429);
+  const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Not found',404);
   const text=String(body.message||'').slice(0,1000).trim(); if(!text)return ERR('Empty');
   let cid=body.convId,conv=cid&&await get(`conversations/${b.id}/${cid}`),token=String(body.token||'');
   if(conv){const hash=crypto.createHash('sha256').update(token).digest('hex');if(!token||!conv.tokenHash||hash!==conv.tokenHash)return ERR('Conversation access expired. Start a new chat.',403)}
@@ -140,31 +356,78 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   if(conv.mode==='human'||b.ai?.enabled===false||!isActive(b)){
     if(!conv.needsAttention)await notify(b,'message',`New message from ${conv.customerName}`,text); conv.needsAttention=true;
   }else{
+    if(await limited('ai-business-day:'+b.id,100,DAY)||await limited('ai-ip-business-day:'+ip+':'+b.id,20,DAY)){
+      conv.mode='human';conv.needsAttention=true;reply='The automated assistant is unavailable right now. Your message has been saved for the business team.';
+      if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
+    }else{
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
     const out=await runAssistant(b,services,hist,text); reply=out.reply; await add('ai',reply);
     if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
     else await notify(b,'message',`New chat from ${conv.customerName}`,text);
+    }
   }
   await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply});
 });
 
 // ---------- owner
-const owner=(m,p,fn)=>R(m,p,'owner',async c=>{const biz=await get(`businesses/${c.user.bizId}`);return biz?fn({...c,biz}):ERR('No business',404)});
+const owner=(m,p,fn)=>R(m,p,'owner',async c=>{const biz=await get(`businesses/${c.user.bizId}`);if(!biz)return ERR('No business',404);if(biz.status!=='active'&&!(m==='GET'&&['stats','notifications','billing/history'].includes(p)))return ERR(biz.status==='pending'?'Your business is awaiting approval. Management actions are disabled until approval.':'This business account is suspended. Management actions are disabled.',403);return fn({...c,biz})});
+owner('GET','push/status',async({biz})=>{
+  const rows=(await get('pushSubscriptions/'+biz.id))||{};
+  return J({configured:webPushReady(),subscriptions:Object.keys(rows).length});
+});
+owner('POST','push/subscription',async({biz,body,user})=>{
+  if(!webPushReady())return ERR('Web Push is not configured by CORSA yet.',501);
+  const sub=body.subscription,endpoint=String(sub?.endpoint||'');
+  if(!endpoint.startsWith('https://')||!sub?.keys?.p256dh||!sub?.keys?.auth||String(sub.keys.p256dh).length>200||String(sub.keys.auth).length>100)return ERR('Invalid browser push subscription.');
+  const id=subscriptionId(endpoint);
+  await set('pushSubscriptions/'+biz.id+'/'+id,{endpoint,keys:{p256dh:sub.keys.p256dh,auth:sub.keys.auth},userId:user.id,createdAt:Date.now()});
+  await audit(user,'push_subscription_created',id);return J({ok:true});
+});
+owner('DELETE','push/subscription',async({biz,body,user})=>{
+  const endpoint=String(body.endpoint||'');if(!endpoint.startsWith('https://'))return ERR('Invalid push endpoint.');
+  const id=subscriptionId(endpoint);await del('pushSubscriptions/'+biz.id+'/'+id);await audit(user,'push_subscription_removed',id);return J({ok:true});
+});
+owner('GET','payment-gateway',async({biz})=>J({configured:!!(biz.paymentGateway?.apiUser&&biz.paymentGateway?.apiKey),enabled:biz.paymentGateway?.enabled===true,baseUrl:biz.paymentGateway?.baseUrl||'https://sandbox.fapshi.com',encryptionReady:paymentEncryptionReady()}));
+owner('PUT','payment-gateway',async({biz,body,user})=>{
+  if(!paymentEncryptionReady())return ERR('Business payment encryption is not configured by CORSA.',501);
+  const apiUser=String(body.apiUser||'').trim(),apiKey=String(body.apiKey||'').trim(),baseUrl=String(body.baseUrl||'');
+  if(apiUser.length<3||apiUser.length>160||apiKey.length<8||apiKey.length>300||!validFapshiBase(baseUrl))return ERR('Enter valid Fapshi credentials and choose the sandbox or live environment.');
+  await upd('businesses/'+biz.id,{paymentGateway:{apiUser:encryptSecret(apiUser),apiKey:encryptSecret(apiKey),baseUrl,enabled:true,updatedAt:Date.now()}});
+  await audit(user,'business_payment_gateway_updated',baseUrl);return J({ok:true,configured:true,enabled:true});
+});
+owner('DELETE','payment-gateway',async({biz,user})=>{
+  await upd('businesses/'+biz.id+'/paymentGateway',{enabled:false,disabledAt:Date.now()});await audit(user,'business_payment_gateway_disabled');return J({ok:true});
+});
 owner('GET','stats',async({biz})=>{
-  const bs=await list(`bookings/${biz.id}`),n=nowLocal(),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
+  const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
   const c=s=>bs.filter(b=>b.status===s).length;
   const rev=bs.filter(b=>['confirmed','completed'].includes(b.status)).reduce((a,b)=>a+(Number(b.price)||0),0);
-  return J({customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
+  const pageVisitsToday=Number((await get(`pageVisitDaily/${biz.id}/${n.date}`))?.count||0);
+  return J({pageVisitsToday,customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
 });
 owner('PUT','biz',async({biz,body,user})=>{
-  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai'];
+  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai','timezoneOffsetMin'];
   if('slotStep' in body&&![5,10,15,20,30,60].includes(Number(body.slotStep)))return ERR('Slot interval must be 5, 10, 15, 20, 30 or 60 minutes.');
+  if('timezoneOffsetMin' in body&&(!Number.isInteger(Number(body.timezoneOffsetMin))||Number(body.timezoneOffsetMin)<-720||Number(body.timezoneOffsetMin)>840))return ERR('Timezone offset must be between -720 and 840 minutes.');
   if('hours' in body){for(const [day,h] of Object.entries(body.hours||{})){if(!['mon','tue','wed','thu','fri','sat','sun'].includes(day)||(!h.closed&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.open||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.close||'')||h.open>=h.close)))return ERR('Check the opening and closing hours.');}}
   if('breaks' in body&&(!Array.isArray(body.breaks)||body.breaks.some(x=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.start||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.end||'')||x.start>=x.end)))return ERR('Check your break times.');
   if('closedDates' in body&&(!Array.isArray(body.closedDates)||body.closedDates.some(x=>!/^\d{4}-\d{2}-\d{2}$/.test(x)||Number.isNaN(Date.parse(x+'T00:00:00Z'))||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)))return ERR('Unavailable dates must use YYYY-MM-DD.');
   const patch={}; for(const k of ok)if(k in body)patch[k]=body[k];
   if(patch.ai){const a=patch.ai;patch.ai={enabled:a.enabled!==false,name:String(a.name||'Assistant').slice(0,40),style:String(a.style||'').slice(0,500),language:String(a.language||'').slice(0,40),info:String(a.info||'').slice(0,6000),rules:String(a.rules||'').slice(0,3000),questions:String(a.questions||'').slice(0,500),faqs:(a.faqs||[]).slice(0,60).map(f=>({q:String(f.q||'').slice(0,300),a:String(f.a||'').slice(0,1500),keywords:String(f.keywords||'').slice(0,300)}))}}
-  await upd(`businesses/${biz.id}`,patch); await audit(user,'biz_update',biz.id); return J({ok:true});
+  await upd(`businesses/${biz.id}`,patch);await syncDirectory({...biz,...patch}); await audit(user,'biz_update',biz.id); return J({ok:true});
+});
+owner('PUT','business-url',async({biz,body,user})=>{
+  const raw=String(body.slug||'').trim();
+  const slug=slugify(raw);
+  if(raw.length>80||slug.length<3||slug==='business')return ERR('Choose a public URL name with at least 3 letters or numbers.');
+  const occupied=await get('slugs/'+slug);
+  if(occupied&&occupied!==biz.id)return ERR('That public URL is already in use. Try a more distinctive name.',409);
+  if(slug===biz.slug)return J({ok:true,slug,url:(process.env.APP_URL||'https://corsa-business.vercel.app')+'/b/'+slug});
+  await set('slugs/'+slug,biz.id);
+  await upd('businesses/'+biz.id,{slug,slugUpdatedAt:Date.now()});
+  await syncDirectory({...biz,slug});
+  await audit(user,'business_public_url_changed',biz.slug+' -> '+slug);
+  return J({ok:true,slug,url:(process.env.APP_URL||'https://corsa-business.vercel.app')+'/b/'+slug});
 });
 owner('GET','services',async({biz})=>J(await list(`services/${biz.id}`)));
 owner('POST','services',async({biz,body})=>{
@@ -173,7 +436,7 @@ owner('POST','services',async({biz,body})=>{
   const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name,price,duration,description,active:body.active!==false}); return J({ok:true});
 });
 owner('DELETE','services/:id',async({biz,p})=>{await del(`services/${biz.id}/${p.id}`);return J({ok:true})});
-owner('GET','bookings',async({biz})=>J((await list(`bookings/${biz.id}`)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))));
+owner('GET','bookings',async({biz})=>{const rows=(await db().ref(`bookings/${biz.id}`).orderByChild('createdAt').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)));});
 owner('POST','bookings',async({biz,body})=>{const r=await createBooking(biz,{...body,source:'manual'});return r.ok?J(r):ERR(r.error,409)});
 owner('POST','bookings/:id/status',async({biz,p,body})=>{
   if(!['confirmed','rejected','cancelled','completed','pending'].includes(body.status))return ERR('Bad status');
@@ -181,7 +444,7 @@ owner('POST','bookings/:id/status',async({biz,p,body})=>{
 });
 owner('POST','bookings/:id/reschedule',async({biz,p,body})=>{const r=await reschedule(biz,p.id,body.date,body.time);return r.ok?J(r):ERR(r.error,409)});
 owner('GET','slots',async({biz,q})=>{const s=await get(`services/${biz.id}/${q.get('service')}`);return J({slots:s?await slots(biz,s,q.get('date')):[]})});
-owner('GET','customers',async({biz})=>J((await list(`customers/${biz.id}`)).sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0))));
+owner('GET','customers',async({biz})=>{const rows=(await db().ref(`customers/${biz.id}`).orderByChild('lastBooking').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0)));});
 owner('PUT','customers/:key',async({biz,p,body})=>{await upd(`customers/${biz.id}/${p.key}`,{notes:String(body.notes||'').slice(0,2000),status:String(body.status||'').slice(0,30)});return J({ok:true})});
 owner('GET','conversations',async({biz})=>J((await list(`conversations/${biz.id}`)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))));
 owner('GET','conversations/:id',async({biz,p})=>{
@@ -199,19 +462,82 @@ owner('POST','notifications/read',async({biz})=>{
   const ns=await list(`notifications/${biz.id}`); const u={}; ns.filter(n=>!n.read).forEach(n=>u[n.id+'/read']=true);
   if(Object.keys(u).length)await upd(`notifications/${biz.id}`,u); return J({ok:true});
 });
-owner('POST','upload-sign',async({body})=>{
-  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env; if(!c||!k||!s)return ERR('Cloudinary not configured',501);
-  const ts=Math.floor(Date.now()/1000),folder='corsa/'+(body.folder||'misc').replace(/[^a-z0-9_-]/gi,'');
-  const sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex'); return J({cloud:c,key:k,ts,folder,sig});
+owner('POST','upload-sign',async({biz,ip})=>{
+  if(await limited('owner-upload:'+ip+':'+biz.id,20,600000))return ERR('Too many uploads. Try again later.',429);
+  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
+  if(!c||!k||!s||!p)return ERR('Secure image uploads are not configured.',501);
+  const folder='corsa/'+biz.id+'/images',ts=Math.floor(Date.now()/1000),params=`folder=${folder}&timestamp=${ts}&upload_preset=${p}`,sig=crypto.createHash('sha1').update(params+s).digest('hex');
+  return J({cloud:c,key:k,ts,folder,preset:p,sig,resourceType:'image'});
+});
+
+// ---------- staff and team scheduling
+owner('GET','staff',async({biz})=>J((await list('staff/'+biz.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||''))));
+owner('POST','staff',async({biz,body,user})=>{
+  const name=String(body.name||'').trim(),email=String(body.email||'').trim().toLowerCase(),phone=String(body.phone||'').trim(),role=String(body.role||'staff').trim();
+  if(!name||name.length>100||email.length>160||phone.length>40||!['staff','manager'].includes(role))return ERR('Enter a valid staff name, contact details and role.');
+  const availability=body.availability||biz.hours||{};
+  if(!validWeekly(availability))return ERR('Check the staff member weekly availability.');
+  const id=newId(),row={id,bizId:biz.id,name,email,phone,role,active:body.active!==false,availability,createdAt:Date.now(),updatedAt:Date.now()};
+  await set('staff/'+biz.id+'/'+id,row);await audit(user,'staff_created',id);return J({ok:true,staff:row});
+});
+owner('PUT','staff/:id',async({biz,p,body,user})=>{
+  const old=await get('staff/'+biz.id+'/'+p.id);if(!old)return ERR('Staff member not found.',404);
+  const patch={updatedAt:Date.now()};
+  if(typeof body.name==='string'){const v=body.name.trim();if(!v||v.length>100)return ERR('Staff name must be 1 to 100 characters.');patch.name=v;}
+  if(typeof body.email==='string'){const v=body.email.trim().toLowerCase();if(v.length>160)return ERR('Email is too long.');patch.email=v;}
+  if(typeof body.phone==='string'){const v=body.phone.trim();if(v.length>40)return ERR('Phone is too long.');patch.phone=v;}
+  if(body.role!==undefined){if(!['staff','manager'].includes(body.role))return ERR('Invalid staff role.');patch.role=body.role;}
+  if(body.active!==undefined)patch.active=!!body.active;
+  if(body.availability!==undefined){if(!validWeekly(body.availability))return ERR('Check the staff member weekly availability.');patch.availability=body.availability;}
+  await upd('staff/'+biz.id+'/'+p.id,patch);await audit(user,'staff_updated',p.id);return J({ok:true});
+});
+owner('DELETE','staff/:id',async({biz,p,user})=>{
+  const member=await get('staff/'+biz.id+'/'+p.id);if(!member)return ERR('Staff member not found.',404);
+  const active=(await list('bookings/'+biz.id)).some(b=>b.staffId===p.id&&['pending','confirmed'].includes(b.status));
+  if(active)return ERR('Reassign or complete this staff member’s upcoming bookings before removing them.',409);
+  await del('staff/'+biz.id+'/'+p.id);await audit(user,'staff_deleted',p.id);return J({ok:true});
+});
+owner('GET','calendar',async({biz,q})=>{
+  const date=String(q.get('date')||nowLocal(biz).date),range=Math.max(1,Math.min(31,Number(q.get('days')||7)));
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return ERR('Use a valid start date (YYYY-MM-DD).');
+  const start=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(start))return ERR('Invalid date.');
+  const end=new Date(start+range*DAY).toISOString().slice(0,10);
+  const staff=await list('staff/'+biz.id),rows=await list('bookings/'+biz.id);
+  return J({start:date,end,days:range,staff,bookings:rows.filter(b=>b.date>=date&&b.date<end).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))});
+});
+owner('POST','bookings/:id/assign',async({biz,p,body,user})=>{
+  const booking=await get('bookings/'+biz.id+'/'+p.id);if(!booking)return ERR('Booking not found.',404);
+  const staffId=String(body.staffId||'');
+  let member=null;
+  if(staffId){
+    member=await get('staff/'+biz.id+'/'+staffId);if(!member||member.active===false)return ERR('Choose an active staff member.',400);
+    const weekday=dayOf(booking.date),hours=member.availability?.[weekday];
+    const start=Number(String(booking.time).slice(0,2))*60+Number(String(booking.time).slice(3,5)),end=start+Number(booking.duration||30);
+    const toMinutes=v=>Number(String(v).slice(0,2))*60+Number(String(v).slice(3,5));
+    if(!hours||hours.closed===true||!validClock(hours.open)||!validClock(hours.close)||start<toMinutes(hours.open)||end>toMinutes(hours.close))return ERR('This appointment falls outside the staff member’s working hours.',409);
+    const conflict=(await list('bookings/'+biz.id)).some(other=>other.id!==booking.id&&other.staffId===staffId&&other.date===booking.date&&['pending','confirmed'].includes(other.status)&&start<toMinutes(other.time)+Number(other.duration||30)&&end>toMinutes(other.time));
+    if(conflict)return ERR('This staff member already has an overlapping appointment.',409);
+  }
+  await upd('bookings/'+biz.id+'/'+p.id,{staffId:staffId||null,staffName:member?.name||null,assignedAt:Date.now()});
+  await audit(user,'booking_staff_assignment',p.id+' -> '+(staffId||'unassigned'));return J({ok:true});
+});
+owner('GET','customers/:key/bookings',async({biz,p})=>{
+  const customer=await get('customers/'+biz.id+'/'+p.key);if(!customer)return ERR('Customer not found.',404);
+  const rows=(await list('bookings/'+biz.id)).filter(b=>String(b.phone||'').replace(/\D/g,'')===String(customer.phone||'').replace(/\D/g,''));
+  return J({customer,bookings:rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,100)});
 });
 
 // ---------- super admin
 const sup=(m,p,fn)=>R(m,p,'super',fn);
 sup('GET','super/overview',async()=>{
   const bs=await list('businesses'),us=await list('users'),au=(await list('audit')).sort((a,b)=>b.at-a.at);
-  let bookings=0,customers=0; const bk=(await get('bookings'))||{},cu=(await get('customers'))||{};
-  Object.values(bk).forEach(o=>bookings+=Object.keys(o).length); Object.values(cu).forEach(o=>customers+=Object.keys(o).length);
-  return J({users:us.length,businesses:bs.length,active:bs.filter(b=>isActive(b)).length,suspended:bs.filter(b=>b.status==='suspended').length,paying:bs.filter(b=>Date.now()<(b.paidUntil||0)).length,trial:bs.filter(b=>Date.now()<b.trialEndsAt&&!(b.paidUntil>Date.now())).length,bookings,customers,failedLogins:au.filter(a=>a.action==='login_failed').length,audit:au.slice(0,50)});
+  let counters=await get('platformCounters');
+  if(!counters?.initializedAt){
+    const bk=(await get('bookings'))||{},cu=(await get('customers'))||{};let bookings=0,customers=0;
+    Object.values(bk).forEach(o=>bookings+=Object.keys(o||{}).length);Object.values(cu).forEach(o=>customers+=Object.keys(o||{}).length);
+    counters={...(counters||{}),businesses:bs.length,users:us.length,bookings,customers,initializedAt:Date.now()};await set('platformCounters',counters);
+  }
+  return J({users:Number(counters.users??us.length),businesses:Number(counters.businesses??bs.length),active:bs.filter(b=>isActive(b)).length,suspended:bs.filter(b=>b.status==='suspended').length,paying:bs.filter(b=>Date.now()<(b.paidUntil||0)).length,trial:bs.filter(b=>Date.now()<b.trialEndsAt&&!(b.paidUntil>Date.now())).length,bookings:Number(counters.bookings||0),customers:Number(counters.customers||0),failedLogins:au.filter(a=>a.action==='login_failed').length,audit:au.slice(0,50)});
 });
 sup('GET','super/businesses',async()=>J((await list('businesses')).map(b=>({id:b.id,name:b.name,slug:b.slug,email:b.email,phone:b.phone,ownerName:b.ownerName,category:b.category,description:b.description,address:b.address,logo:b.logo,website:b.website,socials:b.socials,status:b.status,verified:b.verified===true,approvalRequestedAt:b.approvalRequestedAt,createdAt:b.createdAt,trialEndsAt:b.trialEndsAt,paidUntil:b.paidUntil||0,active:isActive(b)})).sort((a,b)=>b.createdAt-a.createdAt)));
 sup('POST','super/businesses/:id',async({p,body,user})=>{
@@ -226,7 +552,7 @@ sup('POST','super/businesses/:id',async({p,body,user})=>{
   if(body.addTrialDays!==undefined){const days=Number(body.addTrialDays);if(!Number.isInteger(days)||days<1||days>365)return ERR('Trial extension must be between 1 and 365 days.');patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+days*DAY;}
   for(const k of ['name','category','description','address','phone','email','ownerName'])if(typeof body[k]==='string'&&body[k].length<=(k==='description'?1500: k==='address'?240:160))patch[k]=body[k].trim();
   if(body.setPaidUntil!==undefined&&Number.isFinite(Number(body.setPaidUntil)))patch.paidUntil=Math.max(0,Number(body.setPaidUntil));
-  await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
+  await upd(`businesses/${p.id}`,patch);await syncDirectory({...b,...patch}); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
 
 // ---------- super admin: users, bookings, payments, settings and destructive actions
@@ -247,7 +573,7 @@ sup('DELETE','super/users/:id',async({p,body,user})=>{
  if(target.role==='super')return ERR('Super Admin accounts cannot be deleted here.',403);
  if(body.confirmation!=='DELETE')return ERR('Type DELETE to confirm permanent account deletion.');
  if(target.bizId){const b=await get('businesses/'+target.bizId);if(b&&b.status!=='suspended')await upd('businesses/'+target.bizId,{status:'suspended'});}
- await del('users/'+p.id);if(target.email)await del('userByEmail/'+emailKey(target.email));
+ await del('users/'+p.id);if(target.email)await del('userByEmail/'+emailKey(target.email));await db().ref('platformCounters/users').transaction(v=>Math.max(0,(Number(v)||0)-1));
  await audit(user,'user_permanently_deleted',p.id+' '+target.email);return J({ok:true});
 });
 sup('GET','super/bookings',async()=>{
@@ -288,16 +614,18 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  if(body.confirmation!=='DELETE')return ERR('Type DELETE in the confirmation field to permanently remove this business.');
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
  const uid=b.ownerId;
- for(const path of ['services','bookings','customers','conversations','notifications','locks','messages'])await del(path+'/'+p.id);
- const payments=await list('payments');for(const payment of payments)if(payment.bizId===p.id&&payment.transId)await del('payments/'+payment.transId);
+ const bizBookingCount=(await list('bookings/'+p.id)).length,bizCustomerCount=(await list('customers/'+p.id)).length;
+ for(const path of ['services','bookings','customers','conversations','notifications','locks','messages','reviews','pageVisits','pageVisitDaily','pageVisitDailyNotices','directory'])await del(path+'/'+p.id);
+ const paymentTree=(await get('payments'))||{};for(const [transId,payment] of Object.entries(paymentTree))if(payment?.bizId===p.id)await upd('payments/'+transId,{businessDeleted:true,deletedBusinessName:b.name,businessDeletedAt:Date.now()});
+ await db().ref('platformCounters/bookings').transaction(v=>Math.max(0,(Number(v)||0)-bizBookingCount));await db().ref('platformCounters/customers').transaction(v=>Math.max(0,(Number(v)||0)-bizCustomerCount));await db().ref('platformCounters/businesses').transaction(v=>Math.max(0,(Number(v)||0)-1));
  await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);
- if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));}}
+ if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));await db().ref('platformCounters/users').transaction(v=>Math.max(0,(Number(v)||0)-1));}}
  await audit(user,'business_permanently_deleted',p.id+' '+b.name);return J({ok:true});
 });
 
 // ---------- subscription billing via Fapshi
 owner('GET','billing/history',async({biz})=>{
-  const payments=(await list('payments')).filter(p=>p.bizId===biz.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20).map(p=>({transId:p.transId,months:p.months,amount:p.amount,status:p.status||'CREATED',createdAt:p.createdAt,applied:!!p.applied}));
+  const payments=(await list('payments')).filter(p=>p.bizId===biz.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20).map(p=>({transId:p.transId,months:p.months,amount:p.amount,status:p.status||'CREATED',createdAt:p.createdAt,applied:!!p.applied,receiptId:p.receiptId||null,paidAt:p.paidAt||null}));
   return J({payments});
 });
 owner('POST','billing/checkout',async({biz,body,user})=>{
@@ -310,35 +638,48 @@ owner('POST','billing/checkout',async({biz,body,user})=>{
   await upd(`businesses/${biz.id}`,{lastTransId:r.transId}); await audit(user,'billing_checkout',r.transId);
   return J({link:r.link});
 });
-owner('POST','billing/verify',async({biz})=>{
-  if(!biz.lastTransId)return J({status:'NONE'});
-  try{return J(await applyPayment(biz.lastTransId,biz.id))}catch{return J({status:'PENDING'})}
+owner('POST','billing/verify',async({biz,body})=>{
+  const transId=typeof body.transId==='string'&&body.transId.length<=160?body.transId:biz.lastTransId;
+  if(!transId)return J({status:'NONE'});
+  try{return J(await applyPayment(transId,biz.id))}catch{return J({status:'PENDING'})}
 });
 const fapshiHook=async({body})=>{
   const id=body?.transId; if(!id||typeof id!=='string')return J({ok:true});
-  try{await applyPayment(id)}catch(e){console.error(e)} return J({ok:true});
+  try{await applyPayment(id)}catch(e){console.error(e)}
+  try{await applyBusinessPayment(id)}catch(e){console.error('Business payment webhook verification failed:',e)} return J({ok:true});
 };
 R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshiHook);
 R('GET','cron/reminders',null,async({req})=>{
   if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
-  const n=nowLocal(),tm=new Date(Date.now()+(Number(process.env.TZ_OFFSET_MIN||60)+1440)*60000).toISOString().slice(0,10); let sent=0;
+  let sent=0;
+  const expired=await db().ref('rateLimits').orderByChild('expiresAt').endAt(Date.now()).limitToFirst(500).get();if(expired.exists()){const remove={};expired.forEach(x=>{remove[x.key]=null});await db().ref('rateLimits').update(remove)}
   for(const b of await list('businesses')){ if(!isActive(b))continue;
+    const local=nowLocal(b),tm=new Date(Date.parse(local.date+'T00:00:00Z')+DAY).toISOString().slice(0,10);
     for(const bk of await list(`bookings/${b.id}`)){ if(bk.date===tm&&bk.status==='confirmed'&&!bk.reminded&&bk.email){
-      await sendEmail(bk.email,`Reminder: ${b.name} tomorrow`,`${bk.serviceName} on ${bk.date} at ${bk.time}.`); await upd(`bookings/${b.id}/${bk.id}`,{reminded:true}); sent++; }}}
+      const delivery=await sendEmail(bk.email,`Reminder: ${b.name} tomorrow`,`${bk.serviceName} on ${bk.date} at ${bk.time}.`); if(delivery.ok){await upd(`bookings/${b.id}/${bk.id}`,{reminded:true,remindedAt:Date.now()});sent++;}else{console.error('Booking reminder not marked sent because email delivery failed:',bk.id,delivery.reason||delivery.status||'unknown');} }}}
   return J({sent});
 });
 
-async function handle(req,{params},method){
+async function handle(req,context,method){
+  const {params}=await context;
   const seg=params.path,q=new URL(req.url).searchParams,ip=(req.headers.get('x-forwarded-for')||'x').split(',')[0];
   let body={}; if(method!=='GET'){try{body=await req.json()}catch{}}
   for(const r of routes){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
     if(!r.p.every((s,i)=>s.startsWith(':')?(p[s.slice(1)]=decodeURIComponent(seg[i]),true):s===seg[i]))continue;
-    const user=await me();
+    if(Object.values(p).some(v=>typeof v!=='string'||! /^[\w-]{1,60}$/.test(v)))return ERR('Invalid route parameter',400);
+    const user=r.auth==='customer'?await customerMe():await me();
     if(r.auth==='owner'&&(!user||user.role!=='owner'||!user.bizId))return ERR('Unauthorized',401);
+    if(r.auth==='customer'&&!user)return ERR('Unauthorized',401);
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
+    if(method!=='GET'&&!['fapshi/webhook','fapshi-webhook'].includes(seg.join('/'))){
+      const origin=req.headers.get('origin');
+      const expected=process.env.APP_URL?new URL(process.env.APP_URL).origin:new URL(req.url).origin;
+      if(origin&&origin!==expected)return ERR('Cross-origin request blocked',403);
+      if(!origin&&user&&(r.auth==='owner'||r.auth==='super'))return ERR('Origin header required',403);
+    }
     const platformSettings=(await get('platformSettings'))||{};if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
-    try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);return ERR('Server error',500)}
+    try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);void reportError(e,{route:seg.join('/'),method}).catch(()=>{});return ERR('Server error',500)}
   }
   return ERR('Not found',404);
 }
