@@ -8,6 +8,16 @@ export default function BizClient({slug}){
   const {t}=useLang();const pathname=usePathname();
   const [b,setB]=useState(null),[nf,setNf]=useState(false);
   useEffect(()=>{api('public/'+slug).then(setB).catch(()=>setNf(true))},[slug]);
+  useEffect(()=>{
+    if(!slug)return;
+    try{
+      const key='corsa-visit-'+slug;
+      let session=sessionStorage.getItem(key);
+      if(!session){session='v_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,14);sessionStorage.setItem(key,session)}
+      const device=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)?'mobile':'desktop';
+      api('public/'+slug+'/visit','POST',{session,source:document.referrer||'direct',device}).catch(()=>{});
+    }catch{}
+  },[slug]);
   if(nf)return <div className="wrap"><h2>{t('Business not found')}</h2></div>; if(!b)return <p className="wrap">{t('Loading…')}</p>;
   const mapUrl=b.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.address):'';
   const phoneDigits=String(b.phone||'').replace(/[^0-9]/g,'');
