@@ -49,5 +49,5 @@ Each business's own customer payment info is a text block on its public page (cu
 - Configure the Cloudinary upload preset described above.
 - Confirm Resend delivery with a real recipient on the verified sender domain.
 - Configure and test scheduled Firebase backups using a protected external storage destination.
-- Add an error-monitoring DSN if a hosted monitoring provider is selected.
+- Optional server error monitoring is available through an HTTPS webhook (`ERROR_MONITORING_WEBHOOK`). Events contain sanitized error metadata only, not request bodies, cookies or credentials.
 - Run a small Fapshi live payment only with an authorized test transaction and verify the receipt and paid-through date.
