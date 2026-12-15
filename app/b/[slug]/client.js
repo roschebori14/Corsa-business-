@@ -12,6 +12,7 @@ export default function BizClient({slug}){
   const mapUrl=b.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.address):'';
   const phoneDigits=String(b.phone||'').replace(/[^0-9]/g,'');
   const whatsapp=phoneDigits?'https://wa.me/'+phoneDigits:'';
+  const reviewAverage=b.reviews?.length?(b.reviews.reduce((n,r)=>n+Number(r.rating||0),0)/b.reviews.length).toFixed(1):null;
   return <main className="public-profile">
     <div className="profile-hero" style={b.cover?{backgroundImage:'linear-gradient(90deg,rgba(8,20,38,.78),rgba(8,20,38,.16)),url('+b.cover+')'}:{}}>
       <div className="profile-hero-nav"><a href="/" className="profile-back">← {t('Explore businesses')}</a><LanguageSwitch/></div>
@@ -19,7 +20,7 @@ export default function BizClient({slug}){
         <div className="profile-identity">
           <div className="profile-logo">{b.logo?<img src={b.logo} alt={b.name+' logo'}/>:<span>{b.name.slice(0,1).toUpperCase()}</span>}</div>
           <div className="profile-title"><span className="profile-category">{t(b.category)}</span><h1>{b.name}</h1>
-            <div className="profile-badges">{b.verified&&<span className="profile-verified">✓ {t('Verified business')}</span>}<span className={b.open?'profile-open':'profile-closed'}>{b.open?'● '+t('Accepting bookings'):'● '+t('Booking unavailable')}</span></div>
+            <div className="profile-badges">{reviewAverage&&<span className="profile-rating">★ {reviewAverage} · {b.reviews.length} {t('reviews')}</span>}{b.verified&&<span className="profile-verified">✓ {t('Verified business')}</span>}<span className={b.open?'profile-open':'profile-closed'}>{b.open?'● '+t('Accepting bookings'):'● '+t('Booking unavailable')}</span></div>
             {b.address&&<a className="profile-address" href={mapUrl} target="_blank" rel="noreferrer">⌖ {b.address} ↗</a>}
           </div>
         </div>
@@ -34,6 +35,7 @@ export default function BizClient({slug}){
         <section className="profile-section"><div className="profile-section-heading"><span>{t('WHAT WE OFFER')}</span><h2>{t('Services and pricing')}</h2><p>{t('Choose a service to see the price and appointment duration.')}</p></div>
           {b.services?.length?<div className="profile-services">{b.services.map(s=><article className="profile-service" key={s.id}><div className="profile-service-icon">✦</div><div className="profile-service-copy"><h3>{s.name}</h3>{s.description&&<p>{s.description}</p>}<small>◷ {s.duration} {t('minutes')}</small></div><div className="profile-service-price"><b>{xaf(s.price)}</b><button onClick={()=>document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'})} disabled={!b.open}>{t('Book')}</button></div></article>)}</div>:<div className="profile-empty">{t('No services have been published yet.')}</div>}
         </section>
+        <Reviews slug={slug} reviews={b.reviews||[]}/>
         {b.open&&<div id="profile-booking" className="profile-booking-wrap"><Book b={b} slug={slug}/></div>}
         <section className="profile-section"><div className="profile-section-heading"><span>{t('PLAN YOUR VISIT')}</span><h2>{t('Opening hours')}</h2></div><div className="profile-hours">{Object.entries(DN).map(([k,n])=>{const h=b.hours?.[k];return <div key={k}><span>{t(n)}</span><b>{h&&!h.closed?h.open+' – '+h.close:t('Closed')}</b></div>})}</div></section>
         {b.policies&&<section className="profile-section"><div className="profile-section-heading"><span>{t('GOOD TO KNOW')}</span><h2>{t('Business policies')}</h2></div><p className="profile-policy">{b.policies}</p></section>}
@@ -48,6 +50,14 @@ export default function BizClient({slug}){
     <footer className="profile-footer"><a href="/">CORSA <b>Business</b></a><span>{t('Discover local businesses and book with confidence.')}</span></footer>
     {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}
   </main>;
+}
+function Reviews({slug,reviews}){
+ const {t}=useLang();const [name,setName]=useState(''),[rating,setRating]=useState('5'),[comment,setComment]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ async function submit(e){e.preventDefault();setBusy(true);setMessage('');try{await api('public/'+slug+'/reviews','POST',{name,rating:Number(rating),comment});setMessage(t('Thanks. Your review has been submitted for moderation.'));setName('');setComment('')}catch(e){setMessage(e.message)}finally{setBusy(false)}}
+ return <section className="profile-section"><div className="profile-section-heading"><span>{t('CUSTOMER FEEDBACK')}</span><h2>{t('Reviews')}</h2><p>{reviews.length?t('Reviews from visitors who have shared their experience.') : t('Be the first to share your experience.')}</p></div>
+ {reviews.length>0&&<div className="profile-review-list">{reviews.map(r=><article className="profile-review" key={r.id}><div className="profile-review-head"><b>{r.name}</b><span>{'★'.repeat(r.rating||0)}{'☆'.repeat(5-(r.rating||0))}</span></div><p>{r.comment}</p><small>{new Date(r.createdAt).toLocaleDateString()}</small></article>)}</div>}
+ <form className="profile-review-form" onSubmit={submit}><h3>{t('Write a review')}</h3><div className="grid"><div><label>{t('Your name')}</label><input required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></div><div><label>{t('Rating')}</label><select value={rating} onChange={e=>setRating(e.target.value)}><option value="5">★★★★★ · 5</option><option value="4">★★★★☆ · 4</option><option value="3">★★★☆☆ · 3</option><option value="2">★★☆☆☆ · 2</option><option value="1">★☆☆☆☆ · 1</option></select></div></div><label>{t('Your experience')}</label><textarea required minLength={10} maxLength={1200} rows={3} value={comment} onChange={e=>setComment(e.target.value)}/><p className="mut">{t('Reviews are checked by the platform before appearing publicly.')}</p>{message&&<p className="ok">{message}</p>}<button className="btn" disabled={busy}>{busy?t('Submitting…'):t('Submit review')}</button></form>
+ </section>;
 }
 function Book({b,slug}){
   const {t}=useLang();
