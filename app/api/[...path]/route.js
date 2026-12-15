@@ -40,11 +40,11 @@ R('POST','auth/register',null,async({body,ip})=>{
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
   let slug=slugify(businessName); if(await get(`slugs/${slug}`))slug+='-'+Math.random().toString(36).slice(2,6);
   const uid=newId(),bid=newId();
-  const biz={id:bid,slug,name:businessName.trim(),category:category||'',ownerId:uid,status:'active',createdAt:Date.now(),trialEndsAt:Date.now()+Number(process.env.TRIAL_DAYS||7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
+  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(process.env.TRIAL_DAYS||7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',createdAt:Date.now()});
   await set(`userByEmail/${emailKey(email)}`,uid); await issue({id:uid}); await audit({email},'register',bid);
-  return J({ok:true});
+  return J({ok:true,pendingApproval:true});
 });
 R('POST','auth/login',null,async({body,ip})=>{
   if(limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
@@ -66,14 +66,14 @@ R('GET','me',null,async({user})=>{
 });
 
 // ---------- public (customer)
-R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status!=='suspended'?J(await publicBiz(b)):ERR('Not found',404)});
+R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
 R('GET','public/:slug/slots',null,async({p,q})=>{
-  const b=await bizBySlug(p.slug); if(!b||!isActive(b))return J({slots:[]});
+  const b=await bizBySlug(p.slug); if(!b||b.status!=='active'||!isActive(b))return J({slots:[]});
   const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s?await slots(b,s,q.get('date')):[]});
 });
 R('POST','public/:slug/book',null,async({p,body,ip})=>{
   if(limited('book'+ip,10))return ERR('Too many requests',429);
-  const b=await bizBySlug(p.slug); if(!b)return ERR('Not found',404);
+  const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Business is not approved for public bookings',404);
   const r=await createBooking(b,{...body,source:'web'}); if(!r.ok)return ERR(r.error,409);
   if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}`);
   return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName}});
@@ -172,13 +172,15 @@ sup('GET','super/overview',async()=>{
   Object.values(bk).forEach(o=>bookings+=Object.keys(o).length); Object.values(cu).forEach(o=>customers+=Object.keys(o).length);
   return J({users:us.length,businesses:bs.length,active:bs.filter(b=>isActive(b)).length,suspended:bs.filter(b=>b.status==='suspended').length,paying:bs.filter(b=>Date.now()<(b.paidUntil||0)).length,trial:bs.filter(b=>Date.now()<b.trialEndsAt&&!(b.paidUntil>Date.now())).length,bookings,customers,failedLogins:au.filter(a=>a.action==='login_failed').length,audit:au.slice(0,50)});
 });
-sup('GET','super/businesses',async()=>J((await list('businesses')).map(b=>({id:b.id,name:b.name,slug:b.slug,email:b.email,status:b.status,createdAt:b.createdAt,trialEndsAt:b.trialEndsAt,paidUntil:b.paidUntil||0,active:isActive(b)})).sort((a,b)=>b.createdAt-a.createdAt)));
+sup('GET','super/businesses',async()=>J((await list('businesses')).map(b=>({id:b.id,name:b.name,slug:b.slug,email:b.email,phone:b.phone,ownerName:b.ownerName,category:b.category,description:b.description,address:b.address,logo:b.logo,website:b.website,socials:b.socials,status:b.status,verified:b.verified===true,approvalRequestedAt:b.approvalRequestedAt,createdAt:b.createdAt,trialEndsAt:b.trialEndsAt,paidUntil:b.paidUntil||0,active:isActive(b)})).sort((a,b)=>b.createdAt-a.createdAt)));
 sup('POST','super/businesses/:id',async({p,body,user})=>{
   const b=await get(`businesses/${p.id}`); if(!b)return ERR('Not found',404); const patch={};
-  if(body.status&&['active','suspended'].includes(body.status))patch.status=body.status;
+  if(body.status&&['active','suspended','pending'].includes(body.status))patch.status=body.status;
+  if(body.approve===true){patch.status='active';patch.verified=true;patch.verifiedAt=Date.now();patch.verifiedBy=user.email;}
+  if(body.revokeVerification===true){patch.verified=false;patch.verifiedAt=null;patch.verifiedBy=null;}
   if(body.addMonths)patch.paidUntil=Math.max(Date.now(),b.paidUntil||0)+Number(body.addMonths)*30*DAY;
   if(body.addTrialDays)patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt)+Number(body.addTrialDays)*DAY;
-  await upd(`businesses/${p.id}`,patch); await audit(user,'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
+  await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
 
 // ---------- subscription billing via Fapshi
