@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import {get,set,upd,del,list,newId,db} from '@/lib/fb';
-import {issue,logout,me} from '@/lib/auth';
+import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail} from '@/lib/notify';
 import {runAssistant} from '@/lib/ai';
@@ -132,6 +132,39 @@ R('POST','auth/change-password',null,async({body,user,ip})=>{
   await upd('users/'+user.id,{passHash:await bcrypt.hash(next,12),passwordChangedAt:Date.now()});
   await audit(fresh,'password_changed');return J({ok:true});
 });
+
+R('POST','customer/register',null,async({body,ip})=>{
+  if(await limited('customer-register:'+ip,5,3600000))return ERR('Too many attempts. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),name=String(body.name||'').trim(),phone=String(body.phone||'').trim();
+  if(!/^\\S+@\\S+\\.\\S+$/.test(email)||password.length<10||password.length>128||!name||name.length>100||phone.length>40)return ERR('Enter your name, a valid email, phone number and a password of at least 10 characters.');
+  const emailId=emailKey(email),id=newId();
+  const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
+  if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
+  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',createdAt:Date.now()};
+  await set('customerUsers/'+id,row);await issueCustomer(row);await audit({email},'customer_registered',id);
+  return J({ok:true,customer:{id,name,email,phone}});
+});
+R('POST','customer/login',null,async({body,ip})=>{
+  if(await limited('customer-login:'+ip,10,600000))return ERR('Too many attempts. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
+  if(!u||u.status==='suspended'||!(await bcrypt.compare(String(body.password||''),u.passHash||'')))return ERR('Invalid email or password.',401);
+  await issueCustomer(u);await audit({email},'customer_login',id);
+  return J({ok:true,customer:{id:u.id,name:u.name,email:u.email,phone:u.phone||''}});
+});
+R('POST','customer/logout',null,async()=>{await logoutCustomer();return J({ok:true})});
+R('GET','customer/me','customer',async({user})=>J({customer:{id:user.id,name:user.name,email:user.email,phone:user.phone||''}}));
+R('GET','customer/bookings','customer',async({user})=>{
+  const businesses=await list('businesses'),matches=[];
+  const email=String(user.email||'').toLowerCase(),phone=String(user.phone||'').replace(/\\D/g,'');
+  for(const biz of businesses)for(const booking of await list('bookings/'+biz.id)){
+    const sameEmail=email&&String(booking.email||'').toLowerCase()===email;
+    const samePhone=phone&&String(booking.phone||'').replace(/\\D/g,'')===phone;
+    if(sameEmail||samePhone)matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
+  }
+  matches.sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0));
+  return J({bookings:matches.slice(0,200),total:matches.length});
+});
+
 R('POST','auth/logout',null,async()=>{await logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
   if(!user)return J({user:null});
@@ -542,8 +575,9 @@ async function handle(req,context,method){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
     if(!r.p.every((s,i)=>s.startsWith(':')?(p[s.slice(1)]=decodeURIComponent(seg[i]),true):s===seg[i]))continue;
     if(Object.values(p).some(v=>typeof v!=='string'||! /^[\w-]{1,60}$/.test(v)))return ERR('Invalid route parameter',400);
-    const user=await me();
+    const user=r.auth==='customer'?await customerMe():await me();
     if(r.auth==='owner'&&(!user||user.role!=='owner'||!user.bizId))return ERR('Unauthorized',401);
+    if(r.auth==='customer'&&!user)return ERR('Unauthorized',401);
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
     if(method!=='GET'&&!['fapshi/webhook','fapshi-webhook'].includes(seg.join('/'))){
       const origin=req.headers.get('origin');
