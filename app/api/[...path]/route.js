@@ -29,7 +29,17 @@ async function sendActionLink(email,uid,type){
   return sendEmail(email,subject,body);
 }
 const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map(d=>[d,{open:'08:00',close:'18:00',closed:d==='sun'}]));
-const audit=(u,action,detail)=>set(`audit/${newId()}`,{at:Date.now(),by:u?.email||'anon',action,detail:detail||''});
+async function audit(u,action,detail){
+  const ref=db().ref('audit');
+  const record={at:Date.now(),by:u?.email||'anon',action,detail:detail||''};
+  await ref.transaction(current=>{
+    const rows=current&&typeof current==='object'?current:{};
+    rows[newId()]=record;
+    const cutoff=Date.now()-90*DAY;
+    const kept=Object.entries(rows).filter(([,v])=>Number(v?.at)>=cutoff).sort((a,b)=>Number(b[1]?.at)-Number(a[1]?.at)).slice(0,1000);
+    return Object.fromEntries(kept);
+  });
+}
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
@@ -350,8 +360,8 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  if(body.confirmation!=='DELETE')return ERR('Type DELETE in the confirmation field to permanently remove this business.');
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
  const uid=b.ownerId;
- for(const path of ['services','bookings','customers','conversations','notifications','locks','messages'])await del(path+'/'+p.id);
- const payments=await list('payments');for(const payment of payments)if(payment.bizId===p.id&&payment.transId)await del('payments/'+payment.transId);
+ for(const path of ['services','bookings','customers','conversations','notifications','locks','messages','reviews','pageVisits','pageVisitDaily','pageVisitDailyNotices','directory'])await del(path+'/'+p.id);
+ const paymentTree=(await get('payments'))||{};for(const [transId,payment] of Object.entries(paymentTree))if(payment?.bizId===p.id)await upd('payments/'+transId,{businessDeleted:true,deletedBusinessName:b.name,businessDeletedAt:Date.now()});
  await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);
  if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));}}
  await audit(user,'business_permanently_deleted',p.id+' '+b.name);return J({ok:true});
