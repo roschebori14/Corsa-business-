@@ -342,9 +342,16 @@ async function handle(req,{params},method){
   for(const r of routes){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
     if(!r.p.every((s,i)=>s.startsWith(':')?(p[s.slice(1)]=decodeURIComponent(seg[i]),true):s===seg[i]))continue;
+    if(Object.values(p).some(v=>typeof v!=='string'||! /^[\\w-]{1,60}$/.test(v)))return ERR('Invalid route parameter',400);
     const user=await me();
     if(r.auth==='owner'&&(!user||user.role!=='owner'||!user.bizId))return ERR('Unauthorized',401);
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
+    if(method!=='GET'&&!['fapshi/webhook','fapshi-webhook'].includes(seg.join('/'))){
+      const origin=req.headers.get('origin');
+      const expected=process.env.APP_URL?new URL(process.env.APP_URL).origin:new URL(req.url).origin;
+      if(origin&&origin!==expected)return ERR('Cross-origin request blocked',403);
+      if(!origin&&user&&(r.auth==='owner'||r.auth==='super'))return ERR('Origin header required',403);
+    }
     const platformSettings=(await get('platformSettings'))||{};if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
     try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);return ERR('Server error',500)}
   }
