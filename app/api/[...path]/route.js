@@ -26,8 +26,8 @@ async function issueEmailToken(uid,type,ttl=86400000){
 }
 async function sendActionLink(email,uid,type){
   const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');
-  const path=type==='verify'?'verify-email':'reset-password';
-  const subject=type==='verify'?'Verify your CORSA Business email':'Reset your CORSA Business password';
+  const path=type.includes('verify')?'verify-email':'reset-password';
+  const subject=type.includes('verify')?'Verify your CORSA Business email':'Reset your CORSA Business password';
   const body='Open this link: '+base+'/'+path+'?token='+token+'\nThis link expires in 24 hours.';
   return sendEmail(email,subject,body);
 }
@@ -113,8 +113,13 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
   if(await limited('verify-token:'+ip,20,3600000))return ERR('Too many attempts',429);
   const token=String(body.token||'');if(!/^[a-f0-9]{64}$/.test(token))return ERR('Invalid or expired verification link',400);
   const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
-  const claim=await ref.transaction(v=>v&&v.type==='verify'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const claim=await ref.transaction(v=>v&&['verify','customer-verify'].includes(v.type)&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
   const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This verification link is invalid, expired or already used.',400);
+  if(record.type==='customer-verify'){
+    const customer=await get('customerUsers/'+record.uid);if(!customer)return ERR('Customer account not found',404);
+    await upd('customerUsers/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
+    await del('emailActionTokens/'+hash);await audit(customer,'customer_email_verified');return J({ok:true,customer:true});
+  }
   const u=await get('users/'+record.uid);if(!u)return ERR('Account not found',404);
   await upd('users/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
   if(u.bizId)await upd('businesses/'+u.bizId,{emailVerified:true,emailVerifiedAt:Date.now()});
@@ -151,14 +156,22 @@ R('POST','customer/register',null,async({body,ip})=>{
   const emailId=emailKey(email),id=newId();
   const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
   if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
-  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',createdAt:Date.now()};
-  await set('customerUsers/'+id,row);await issueCustomer(row);await audit({email},'customer_registered',id);
-  return J({ok:true,customer:{id,name,email,phone}});
+  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',emailVerified:false,createdAt:Date.now()};
+  await set('customerUsers/'+id,row);
+  const delivery=await sendActionLink(email,id,'customer-verify');await audit({email},'customer_registered',id);
+  return J({ok:true,verificationRequired:true,emailSent:!!delivery.ok});
+});
+R('POST','customer/resend-verification',null,async({body,ip})=>{
+  if(await limited('customer-verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
+  if(u&&u.emailVerified!==true){const sent=await sendActionLink(email,id,'customer-verify');return J({ok:true,emailSent:!!sent.ok});}
+  return J({ok:true});
 });
 R('POST','customer/login',null,async({body,ip})=>{
   if(await limited('customer-login:'+ip,10,600000))return ERR('Too many attempts. Try again later.',429);
   const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
   if(!u||u.status==='suspended'||!(await bcrypt.compare(String(body.password||''),u.passHash||'')))return ERR('Invalid email or password.',401);
+  if(u.emailVerified!==true)return ERR('Please verify your email before signing in. Request a new verification link.',403);
   await issueCustomer(u);await audit({email},'customer_login',id);
   return J({ok:true,customer:{id:u.id,name:u.name,email:u.email,phone:u.phone||''}});
 });
@@ -166,11 +179,9 @@ R('POST','customer/logout',null,async()=>{await logoutCustomer();return J({ok:tr
 R('GET','customer/me','customer',async({user})=>J({customer:{id:user.id,name:user.name,email:user.email,phone:user.phone||''}}));
 R('GET','customer/bookings','customer',async({user})=>{
   const businesses=await list('businesses'),matches=[];
-  const email=String(user.email||'').toLowerCase(),phone=String(user.phone||'').replace(/\\D/g,'');
+  const email=String(user.email||'').toLowerCase();
   for(const biz of businesses)for(const booking of await list('bookings/'+biz.id)){
-    const sameEmail=email&&String(booking.email||'').toLowerCase()===email;
-    const samePhone=phone&&String(booking.phone||'').replace(/\\D/g,'')===phone;
-    if(sameEmail||samePhone)matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
+    if(email&&String(booking.email||'').toLowerCase()===email)matches.push({id:booking.id,businessName:biz.name,businessSlug:biz.slug,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,price:booking.price,createdAt:booking.createdAt});
   }
   matches.sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0));
   return J({bookings:matches.slice(0,200),total:matches.length});
