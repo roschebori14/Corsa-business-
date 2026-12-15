@@ -1,0 +1,46 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {api} from '@/lib/client';
+
+export default function CustomerAccount(){
+  const [customer,setCustomer]=useState(null),[bookings,setBookings]=useState([]),[mode,setMode]=useState('login');
+  const [form,setForm]=useState({name:'',email:'',phone:'',password:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function load(){
+    try{const r=await api('customer/me');setCustomer(r.customer);const b=await api('customer/bookings');setBookings(b.bookings||[])}
+    catch{setCustomer(null)}
+  }
+  useEffect(()=>{load()},[]);
+  const change=k=>e=>setForm(v=>({...v,[k]:e.target.value}));
+  async function submit(e){
+    e.preventDefault();setBusy(true);setError('');
+    try{
+      const path=mode==='register'?'customer/register':'customer/login';
+      await api(path,'POST',form);await load();
+    }catch(e){setError(e.message||'Unable to sign in. Please try again.')}
+    finally{setBusy(false)}
+  }
+  async function signOut(){await api('customer/logout','POST',{});setCustomer(null);setBookings([])}
+  return <main className="wrap" style={{maxWidth:900,minHeight:'75vh',paddingTop:40,paddingBottom:60}}>
+    <a href="/" className="mut">← CORSA Business</a>
+    <header style={{margin:'28px 0'}}><span className="market-kicker dark">CUSTOMER ACCOUNT</span><h1 style={{margin:'8px 0'}}>Your bookings, in one place.</h1><p className="mut">Create an account to see appointments you have made with participating businesses using the same email address or phone number.</p></header>
+    {customer?<section className="card">
+      <div className="row" style={{justifyContent:'space-between',alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px'}}>Welcome, {customer.name}</h2><p className="mut">{customer.email} {customer.phone?'· '+customer.phone:''}</p></div><button className="btn g" onClick={signOut}>Sign out</button></div>
+      <h3 style={{marginTop:28}}>Booking history</h3>
+      {bookings.length?<div style={{display:'grid',gap:12}}>{bookings.map(b=><article key={b.businessSlug+'-'+b.id} className="card" style={{padding:16}}>
+        <div className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><b>{b.serviceName||'Appointment'}</b><p className="mut" style={{margin:'4px 0'}}><a href={'/b/'+encodeURIComponent(b.businessSlug)}>{b.businessName}</a></p></div><span className="pill">{b.status}</span></div>
+        <p style={{margin:'8px 0 0'}}>{b.date} · {b.time}{b.price!=null?' · '+Number(b.price).toLocaleString()+' XAF':''}</p>
+      </article>)}</div>:<p className="mut">No matching bookings were found. Future bookings must use this account's email or phone number.</p>}
+    </section>:<section className="card" style={{maxWidth:520}}>
+      <div className="row" style={{gap:8,marginBottom:20}}><button className={'btn '+(mode==='login'?'':'g')} onClick={()=>setMode('login')}>Sign in</button><button className={'btn '+(mode==='register'?'':'g')} onClick={()=>setMode('register')}>Create account</button></div>
+      <form onSubmit={submit}>
+        {mode==='register'&&<><label htmlFor="customer-name">Full name</label><input id="customer-name" required maxLength={100} value={form.name} onChange={change('name')}/></>}
+        <label htmlFor="customer-email">Email</label><input id="customer-email" type="email" autoComplete="email" required value={form.email} onChange={change('email')}/>
+        {mode==='register'&&<><label htmlFor="customer-phone">Phone number</label><input id="customer-phone" type="tel" maxLength={40} value={form.phone} onChange={change('phone')}/></>}
+        <label htmlFor="customer-password">Password</label><input id="customer-password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={mode==='login'?1:10} required value={form.password} onChange={change('password')}/>
+        {mode==='register'&&<p className="mut">Use at least 10 characters. Keep your password private.</p>}
+        {error&&<p className="err" role="alert">{error}</p>}
+        <button className="btn" type="submit" disabled={busy} style={{marginTop:12}}>{busy?'Please wait…':mode==='register'?'Create customer account':'Sign in'}</button>
+      </form>
+    </section>}
+  </main>;
+}
