@@ -428,9 +428,10 @@ owner('POST','billing/checkout',async({biz,body,user})=>{
   await upd(`businesses/${biz.id}`,{lastTransId:r.transId}); await audit(user,'billing_checkout',r.transId);
   return J({link:r.link});
 });
-owner('POST','billing/verify',async({biz})=>{
-  if(!biz.lastTransId)return J({status:'NONE'});
-  try{return J(await applyPayment(biz.lastTransId,biz.id))}catch{return J({status:'PENDING'})}
+owner('POST','billing/verify',async({biz,body})=>{
+  const transId=typeof body.transId==='string'&&body.transId.length<=160?body.transId:biz.lastTransId;
+  if(!transId)return J({status:'NONE'});
+  try{return J(await applyPayment(transId,biz.id))}catch{return J({status:'PENDING'})}
 });
 const fapshiHook=async({body})=>{
   const id=body?.transId; if(!id||typeof id!=='string')return J({ok:true});
