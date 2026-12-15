@@ -111,14 +111,19 @@ owner('GET','stats',async({biz})=>{
 });
 owner('PUT','biz',async({biz,body,user})=>{
   const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai'];
+  if('slotStep' in body&&![5,10,15,20,30,60].includes(Number(body.slotStep)))return ERR('Slot interval must be 5, 10, 15, 20, 30 or 60 minutes.');
+  if('hours' in body){for(const [day,h] of Object.entries(body.hours||{})){if(!['mon','tue','wed','thu','fri','sat','sun'].includes(day)||(!h.closed&&(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(h.open||'')||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(h.close||'')||h.open>=h.close)))return ERR('Check the opening and closing hours.');}}
+  if('breaks' in body&&(!Array.isArray(body.breaks)||body.breaks.some(x=>!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(x.start||'')||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(x.end||'')||x.start>=x.end)))return ERR('Check your break times.');
+  if('closedDates' in body&&(!Array.isArray(body.closedDates)||body.closedDates.some(x=>!/^\\d{4}-\\d{2}-\\d{2}$/.test(x)||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)))return ERR('Unavailable dates must use YYYY-MM-DD.');
   const patch={}; for(const k of ok)if(k in body)patch[k]=body[k];
   if(patch.ai){const a=patch.ai;patch.ai={enabled:a.enabled!==false,name:String(a.name||'Assistant').slice(0,40),style:String(a.style||'').slice(0,500),language:String(a.language||'').slice(0,40),info:String(a.info||'').slice(0,6000),rules:String(a.rules||'').slice(0,3000),questions:String(a.questions||'').slice(0,500),faqs:(a.faqs||[]).slice(0,60).map(f=>({q:String(f.q||'').slice(0,300),a:String(f.a||'').slice(0,1500),keywords:String(f.keywords||'').slice(0,300)}))}}
   await upd(`businesses/${biz.id}`,patch); await audit(user,'biz_update',biz.id); return J({ok:true});
 });
 owner('GET','services',async({biz})=>J(await list(`services/${biz.id}`)));
 owner('POST','services',async({biz,body})=>{
-  if(!body.name?.trim()||!(Number(body.duration)>0))return ERR('Name and duration required');
-  const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name:body.name.trim(),price:Number(body.price)||0,duration:Number(body.duration),description:body.description||'',active:body.active!==false}); return J({ok:true});
+  const name=String(body.name||'').trim(),price=Number(body.price),duration=Number(body.duration),description=String(body.description||'').trim();
+  if(!name||name.length>100||!Number.isFinite(price)||price<0||!Number.isInteger(duration)||duration<5||duration>720||description.length>1200)return ERR('Enter a service name, a non-negative price, a duration from 5 to 720 minutes, and a short description.');
+  const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name,price,duration,description,active:body.active!==false}); return J({ok:true});
 });
 owner('DELETE','services/:id',async({biz,p})=>{await del(`services/${biz.id}/${p.id}`);return J({ok:true})});
 owner('GET','bookings',async({biz})=>J((await list(`bookings/${biz.id}`)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))));
