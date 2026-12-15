@@ -42,10 +42,22 @@ async function audit(u,action,detail){
     return Object.fromEntries(kept);
   });
 }
+const indexWords=value=>[...new Set(String(value||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').split(/[^a-z0-9]+/).filter(Boolean).flatMap(word=>Array.from({length:Math.min(word.length,20)-1},(_,i)=>word.slice(0,i+2))))];
+const indexKey=value=>String(value||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'other';
 async function syncDirectory(biz){
-  if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id)await del('directory/'+biz.id);return;}
-  const row={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address,...Object.values(biz.socials||{})].join(' ').toLowerCase()};
+  if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id){const old=await get('directory/'+biz.id);for(const token of old?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);for(const token of old?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);if(old?.categoryKey)await del('directoryCategory/'+old.categoryKey+'/'+biz.id);await del('directory/'+biz.id);}return;}
+  const previous=await get('directory/'+biz.id);
+  for(const token of previous?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);
+  for(const token of previous?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);
+  if(previous?.categoryKey)await del('directoryCategory/'+previous.categoryKey+'/'+biz.id);
+  const searchTokens=indexWords([biz.name,biz.description,biz.category,...Object.values(biz.socials||{})].join(' '));
+  const locationTokens=indexWords(biz.address),categoryKey=indexKey(biz.category||'Other');
+  const row={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address,...Object.values(biz.socials||{})].join(' ').toLowerCase(),searchTokens,locationTokens,categoryKey};
   await set('directory/'+biz.id,row);
+  const writes={};for(const token of searchTokens)writes['directorySearch/'+token+'/'+biz.id]=true;
+  for(const token of locationTokens)writes['directoryLocation/'+token+'/'+biz.id]=true;
+  writes['directoryCategory/'+categoryKey+'/'+biz.id]=true;
+  await upd('',writes);
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
@@ -177,8 +189,9 @@ R('GET','me',null,async({user})=>{
 R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  if(!(await get('directoryMeta/backfilledAt'))){
+  if(Number(await get('directoryMeta/indexVersion')||0)<2){
     for(const biz of await list('businesses'))await syncDirectory(biz);
+    await set('directoryMeta/indexVersion',2);
     await set('directoryMeta/backfilledAt',Date.now());
   }
   const toItem=b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0});
@@ -191,11 +204,23 @@ R('GET','public/directory',null,async({q})=>{
     const hasMore=rows.length>limit,items=rows.slice(0,limit),last=items[items.length-1];
     return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(last.createdAt)+'~'+last.id:null});
   }
-  const indexed=await list('directory');
-  const businesses=indexed.filter(b=>(!query||String(b.searchText||'').includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location)));
-  businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
-  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1)),items=businesses.slice((page-1)*limit,page*limit);
-  return J({items:items.map(toItem),total:businesses.length,page,limit,pages:Math.ceil(businesses.length/limit),hasMore:page<Math.ceil(businesses.length/limit),nextCursor:null});
+  const queryTokens=indexWords(query),locationTokens=indexWords(location),categoryKey=category?indexKey(category):'';
+  const indexPaths=[...queryTokens.map(t=>'directorySearch/'+t),...locationTokens.map(t=>'directoryLocation/'+t),...(categoryKey?['directoryCategory/'+categoryKey]:[])];
+  let candidateIds=null;
+  for(const path of indexPaths){
+    const ids=Object.keys((await get(path))||{});
+    candidateIds=candidateIds===null?new Set(ids):new Set(ids.filter(id=>candidateIds.has(id)));
+    if(!candidateIds.size)break;
+  }
+  if(candidateIds===null)candidateIds=new Set();
+  const businesses=[];
+  for(const id of candidateIds){const b=await get('directory/'+id);if(b&&(!categoryKey||b.categoryKey===categoryKey)&&queryTokens.every(t=>(b.searchTokens||[]).includes(t))&&locationTokens.every(t=>(b.locationTokens||[]).includes(t)))businesses.push(b);}
+  businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
+  const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
+  const after=cursor&&parts.length===2&&/^\\d+$/.test(parts[0])?Number(parts[0]):null;
+  const remaining=after===null?businesses:businesses.filter(b=>(Number(b.createdAt)||0)<after||((Number(b.createdAt)||0)===after&&String(b.id)<parts[1]));
+  const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
+  return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(last.createdAt)+'~'+last.id:null});
 });
 
 // ---------- public (customer)
