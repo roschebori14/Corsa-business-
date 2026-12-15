@@ -395,7 +395,7 @@ owner('PUT','payment-gateway',async({biz,body,user})=>{
   await audit(user,'business_payment_gateway_updated',baseUrl);return J({ok:true,configured:true,enabled:true});
 });
 owner('DELETE','payment-gateway',async({biz,user})=>{
-  await del('businesses/'+biz.id+'/paymentGateway');await audit(user,'business_payment_gateway_disabled');return J({ok:true});
+  await upd('businesses/'+biz.id+'/paymentGateway',{enabled:false,disabledAt:Date.now()});await audit(user,'business_payment_gateway_disabled');return J({ok:true});
 });
 owner('GET','stats',async({biz})=>{
   const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
