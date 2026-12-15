@@ -157,7 +157,8 @@ owner('GET','stats',async({biz})=>{
   const bs=await list(`bookings/${biz.id}`),n=nowLocal(),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
   const c=s=>bs.filter(b=>b.status===s).length;
   const rev=bs.filter(b=>['confirmed','completed'].includes(b.status)).reduce((a,b)=>a+(Number(b.price)||0),0);
-  return J({customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
+  const pageVisitsToday=Number((await get(`pageVisitDaily/${biz.id}/${n.date}`))?.count||0);
+  return J({pageVisitsToday,customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
 });
 owner('PUT','biz',async({biz,body,user})=>{
   const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai'];
