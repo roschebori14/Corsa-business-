@@ -3,11 +3,11 @@ import {useEffect,useState} from 'react';
 import {api} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
 const categories=['Beauty & Salon','Barber','Restaurant & Food','Hotel & Accommodation','Health & Clinic','Fitness & Wellness','Education','Automotive & Repair','Photography & Events','Professional Services','Retail & Shopping','Other'];
-export default function Home(){
+export default function Home({initialCategory=''}){
  const {t}=useLang();
- const [q,setQ]=useState(''),[location,setLocation]=useState(''),[category,setCategory]=useState(''),[items,setItems]=useState([]),[total,setTotal]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [q,setQ]=useState(''),[location,setLocation]=useState(''),[category,setCategory]=useState(initialCategory),[items,setItems]=useState([]),[total,setTotal]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
  async function search(next={}){setLoading(true);setError('');try{const p=new URLSearchParams();const term=next.q??q,loc=next.location??location,cat=next.category??category;if(term)p.set('q',term);if(loc)p.set('location',loc);if(cat)p.set('category',cat);p.set('limit','24');const r=await api('public/directory?'+p.toString());setItems(r.items||[]);setTotal(r.total||0)}catch(e){setError('We could not load businesses right now. Please try again.')}finally{setLoading(false)}}
- useEffect(()=>{search()},[]);
+ useEffect(()=>{search({category:initialCategory})},[]);
  const chooseCategory=c=>{setCategory(c);search({category:c})};
  return <main>
   <header className="market-hero"><nav className="market-nav"><a className="site-brand" href="/">CORSA <span>Business</span></a><div className="row"><LanguageSwitch/><a href="/login">{t('Business sign in')}</a><a className="btn s" href="/login?mode=register">{t('List your business')}</a></div></nav>
