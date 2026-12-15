@@ -11,7 +11,7 @@ export default function Dash(){
   const [d,setD]=useState(null),[tab,setTab]=useState('Overview'),[unread,setUnread]=useState(0),[menuOpen,setMenuOpen]=useState(false),[showTour,setShowTour]=useState(false);
   const load=useCallback(async()=>{try{const r=await api('me');if(!r.user||r.user.role!=='owner'){location.href='/login';return}setD(r)}catch{location.href='/login'}},[]);
   useEffect(()=>{load()},[load]);
-  useEffect(()=>{if(!d?.user?.createdAt)return;try{const fresh=Date.now()-d.user.createdAt<2*86400000;if(fresh&&localStorage.getItem('corsa-owner-tour-v1')!=='done')setShowTour(true)}catch{}},[d]);
+  useEffect(()=>{if(!d?.user?.createdAt)return;try{const fresh=Date.now()-d.user.createdAt<30*86400000;if(fresh&&localStorage.getItem('corsa-owner-tour-v1')!=='done')setShowTour(true)}catch{}},[d]);
   useEffect(()=>{if(!d)return;const t=()=>api('notifications').then(n=>setUnread(n.filter(x=>!x.read).length)).catch(()=>{});t();const i=setInterval(t,8000);return()=>clearInterval(i)},[d]);
   if(!d)return <p className="wrap">Loading…</p>;
   const {biz,billing}=d; const link=`${location.origin}/b/${biz.slug}`;
