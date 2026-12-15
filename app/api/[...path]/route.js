@@ -403,6 +403,7 @@ R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshi
 R('GET','cron/reminders',null,async({req})=>{
   if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
   let sent=0;
+  const expired=await db().ref('rateLimits').orderByChild('expiresAt').endAt(Date.now()).limitToFirst(500).get();if(expired.exists()){const remove={};expired.forEach(x=>{remove[x.key]=null});await db().ref('rateLimits').update(remove)}
   for(const b of await list('businesses')){ if(!isActive(b))continue;
     const local=nowLocal(b),tm=new Date(Date.parse(local.date+'T00:00:00Z')+DAY).toISOString().slice(0,10);
     for(const bk of await list(`bookings/${b.id}`)){ if(bk.date===tm&&bk.status==='confirmed'&&!bk.reminded&&bk.email){
