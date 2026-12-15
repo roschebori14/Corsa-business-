@@ -10,6 +10,6 @@ test('business payment credentials encrypt and decrypt with a 256-bit key',()=>{
 test('tampered encrypted payment credentials are rejected',()=>{
   const previous=process.env.BUSINESS_PAYMENT_ENCRYPTION_KEY;
   process.env.BUSINESS_PAYMENT_ENCRYPTION_KEY=Buffer.alloc(32,9).toString('base64url');
-  try{const encrypted=encryptSecret('secret-value'),tampered=encrypted.slice(0,-1)+(encrypted.endsWith('A')?'B':'A');assert.throws(()=>decryptSecret(tampered));}
+  try{const encrypted=encryptSecret('secret-value'),bytes=Buffer.from(encrypted,'base64url');bytes[bytes.length-1]^=1;const tampered=bytes.toString('base64url');assert.throws(()=>decryptSecret(tampered));}
   finally{if(previous===undefined)delete process.env.BUSINESS_PAYMENT_ENCRYPTION_KEY;else process.env.BUSINESS_PAYMENT_ENCRYPTION_KEY=previous;}
 });
