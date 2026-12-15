@@ -1,5 +1,9 @@
-# CORSA Business (v0.1)
-Next.js 14 + Firebase Realtime DB (server-side via firebase-admin) + Cloudinary + Gemini (free) — deploy on Vercel.
+# CORSA Business
+Next.js 16 + Firebase Realtime Database (server-side via firebase-admin) + Cloudinary + Gemini (free) — deploy on Vercel.
+
+## Runtime
+- Node.js 24 is used by CI. The application is an ES module project and uses Next.js 16.
+- `npm install`, `npm test`, and `npm run build` are the local verification sequence.
 
 ## Deploy
 1. Create Firebase project > Realtime Database. Publish `database.rules.json` (deny-all client access; all data access goes through the server using firebase-admin).
@@ -19,8 +23,13 @@ Next.js 14 + Firebase Realtime DB (server-side via firebase-admin) + Cloudinary 
 Business clicks Pay -> /api/billing/checkout creates a Fapshi payment link (amount = price x months) -> after payment Fapshi redirects to /dashboard?paid=1 and/or calls the webhook `APP_URL/api/fapshi/webhook` (set it in your Fapshi dashboard). The server never trusts the webhook body: it re-reads the status from Fapshi and extends `paidUntil` exactly once. Super admin '+1 month paid' stays as a manual fallback.
 Each business's own customer payment info is a text block on its public page (customers pay the business directly, manually).
 
-## Not built yet
-Staff-specific calendars, customer accounts/login, WhatsApp, web push, per-business online payment collection, calendar grid view, custom domains.
+## Customer booking management
+- After booking, customers receive a private, high-entropy management link. Its token is stored only as a SHA-256 hash and expires after 180 days.
+- The link allows customers to view, cancel, or reschedule pending/confirmed bookings. Rescheduling rechecks availability and uses the same atomic slot-locking mechanism as new bookings.
+- Customers should keep the management link private. It grants access to that booking only; it is not a full customer login/account system.
+
+## Remaining product work
+Staff-specific calendars and assignments, full customer accounts and cross-booking history, Web Push, official WhatsApp Cloud API, per-business online payment collection, calendar grid view, custom domains, and deeper French localization remain separate work items.
 
 
 ## Security configuration
@@ -28,7 +37,7 @@ Staff-specific calendars, customer accounts/login, WhatsApp, web push, per-busin
 - Configure a Cloudinary **signed upload preset** and set `CLOUDINARY_UPLOAD_PRESET`. In the preset, allow only JPG, PNG and WebP and set a 5 MB maximum file size. Uploads are sent only to Cloudinary's image endpoint.
 - Configure Resend with a verified sending domain and set `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL`. New owner registrations require email verification; password reset links are single-use and expire.
 - Rate limits use Firebase transactions under `rateLimits/`; daily page-view counts are stored under `pageVisitDaily/` and individual visits do not trigger email.
-- Security response headers are configured in `next.config.js`. CSP is report-only until all third-party integrations have been tested.
+- Security response headers are configured in `next.config.mjs`. CSP is report-only until all third-party integrations have been tested.
 
 ## External operations still requiring setup
 - Configure the Cloudinary upload preset described above.
