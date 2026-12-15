@@ -182,8 +182,45 @@ R('POST','public/:slug/book',null,async({p,body,ip})=>{
   if(await limited('book'+ip,10))return ERR('Too many requests',429);
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Business is not approved for public bookings',404);
   const r=await createBooking(b,{...body,source:'web'}); if(!r.ok)return ERR(r.error,409);
-  if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}`);
-  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName}});
+  const accessToken=crypto.randomBytes(32).toString('hex'),tokenHash=crypto.createHash('sha256').update(accessToken).digest('hex');
+  await set(`bookingAccess/${b.id}/${r.booking.id}`,{tokenHash,createdAt:Date.now(),expiresAt:Date.now()+180*DAY});
+  const manageUrl=`${(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'')}/booking/manage?slug=${encodeURIComponent(b.slug)}&id=${encodeURIComponent(r.booking.id)}&token=${accessToken}`;
+  if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}\nManage, reschedule or cancel: ${manageUrl}`);
+  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),id:r.booking.id,status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName},manageUrl,accessToken});
+});
+const customerBooking=async(bizId,id,token)=>{
+  if(!/^[\\w-]{1,60}$/.test(String(id||''))||!/^[a-f0-9]{64}$/.test(String(token||'')))return null;
+  const record=await get(`bookingAccess/${bizId}/${id}`);
+  if(!record||record.expiresAt<Date.now())return null;
+  const hash=crypto.createHash('sha256').update(token).digest('hex');
+  return hash===record.tokenHash?await get(`bookings/${bizId}/${id}`):null;
+};
+R('GET','public/:slug/booking/:id',null,async({p,q})=>{
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,q.get('token'));
+  if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  return J({booking:{id:booking.id,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName}});
+});
+R('POST','public/:slug/booking/:id/cancel',null,async({p,body,ip})=>{
+  if(await limited('customer-cancel:'+ip,8,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(!['pending','confirmed'].includes(booking.status))return ERR('This booking can no longer be cancelled.',409);
+  await upd(`bookings/${b.id}/${p.id}`,{status:'cancelled',cancelledAt:Date.now(),cancelledBy:'customer'});
+  await del(`locks/${b.id}/${booking.date}/${p.id}`);
+  await notify(b,'booking',`Booking cancelled by customer: ${booking.customerName}`,`${booking.serviceName} on ${booking.date} at ${booking.time}`);
+  return J({ok:true});
+});
+R('POST','public/:slug/booking/:id/reschedule',null,async({p,body,ip})=>{
+  if(await limited('customer-reschedule:'+ip,8,3600000))return ERR('Too many requests.',429);
+  const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+  const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
+  if(!['pending','confirmed'].includes(booking.status))return ERR('This booking can no longer be rescheduled.',409);
+  const result=await reschedule(b,p.id,String(body.date||''),String(body.time||''));
+  if(!result.ok)return ERR(result.error,409);
+  await upd(`bookings/${b.id}/${p.id}`,{rescheduledBy:'customer',rescheduledAt:Date.now()});
+  await notify(b,'booking',`Booking rescheduled: ${booking.customerName}`,`New time: ${body.date} at ${body.time}`);
+  return J({ok:true});
 });
 R('GET','public/:slug/chat',null,async({p,q})=>{
   const b=await bizBySlug(p.slug),c=q.get('conv'),token=q.get('token'); if(!b||!c||!token)return J({messages:[]});
