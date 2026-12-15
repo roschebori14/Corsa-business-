@@ -19,7 +19,7 @@ const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map(d=>[d,{open:'08:00',close:'18:00',closed:d==='sun'}]));
 const audit=(u,action,detail)=>set(`audit/${newId()}`,{at:Date.now(),by:u?.email||'anon',action,detail:detail||''});
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
-const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
+const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false)});
 
 
