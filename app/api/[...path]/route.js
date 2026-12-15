@@ -42,7 +42,7 @@ R('POST','auth/register',null,async({body,ip})=>{
 });
 R('POST','auth/login',null,async({body,ip})=>{
   if(limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
-  const email=(body.email||'').toLowerCase(); let uid=await get(`userByEmail/${emailKey(email)}`);
+  const email=String(body.email||'').trim().toLowerCase(); let uid=await get(`userByEmail/${emailKey(email)}`);
   if(!uid&&process.env.SUPER_ADMIN_EMAIL&&email===process.env.SUPER_ADMIN_EMAIL.toLowerCase()&&body.password===process.env.SUPER_ADMIN_PASSWORD){
     uid=newId(); await set(`users/${uid}`,{id:uid,email,passHash:await bcrypt.hash(body.password,10),role:'super',status:'active',createdAt:Date.now()}); await set(`userByEmail/${emailKey(email)}`,uid);
   }
