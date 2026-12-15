@@ -142,12 +142,26 @@ R('GET','me',null,async({user})=>{
 // ---------- public business directory
 R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
-  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1)),limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  let indexed=await list('directory');if(!(await get('directoryMeta/backfilledAt'))){for(const biz of await list('businesses'))await syncDirectory(biz);await set('directoryMeta/backfilledAt',Date.now());indexed=await list('directory');}
+  const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
+  if(!(await get('directoryMeta/backfilledAt'))){
+    for(const biz of await list('businesses'))await syncDirectory(biz);
+    await set('directoryMeta/backfilledAt',Date.now());
+  }
+  const toItem=b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0});
+  if(!query&&!category&&!location){
+    const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
+    let ref=db().ref('directory').orderByChild('createdAt');
+    if(cursor&&parts.length===2&&/^\d+$/.test(parts[0])&&parts[1])ref=ref.endBefore(Number(parts[0]),parts[1]);
+    const snap=await ref.limitToLast(limit+1).get();
+    const rows=Object.entries(snap.val()||{}).map(([id,v])=>({...v,id})).sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
+    const hasMore=rows.length>limit,items=rows.slice(0,limit),last=items[items.length-1];
+    return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(last.createdAt)+'~'+last.id:null});
+  }
+  const indexed=await list('directory');
   const businesses=indexed.filter(b=>(!query||String(b.searchText||'').includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location)));
   businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
-  const total=businesses.length,items=businesses.slice((page-1)*limit,page*limit).map(b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0}));
-  return J({items,total,page,limit,pages:Math.ceil(total/limit)});
+  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1)),items=businesses.slice((page-1)*limit,page*limit);
+  return J({items:items.map(toItem),total:businesses.length,page,limit,pages:Math.ceil(businesses.length/limit),hasMore:page<Math.ceil(businesses.length/limit),nextCursor:null});
 });
 
 // ---------- public (customer)
