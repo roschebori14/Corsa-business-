@@ -1,11 +1,13 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/client';
+import {useLang} from '@/components/i18n';
 function decodeKey(value){
   const pad='='.repeat((4-value.length%4)%4),base=(value+pad).replace(/-/g,'+').replace(/_/g,'/');
   return Uint8Array.from(atob(base),c=>c.charCodeAt(0));
 }
 export default function PushSetup(){
+  const {t}=useLang();
   const [status,setStatus]=useState({configured:false,subscriptions:0}),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   async function refresh(){try{const r=await api('push/status');setStatus(r)}catch{}}
   useEffect(()=>{refresh()},[]);
@@ -19,7 +21,7 @@ export default function PushSetup(){
       let subscription=await registration.pushManager.getSubscription();
       if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeKey(config.publicKey)});
       await api('push/subscription','POST',{subscription:subscription.toJSON()});
-      setMessage('This device is subscribed to business alerts.');await refresh();
+      setMessage('{t('This device is subscribed to business alerts.')}');await refresh();
     }catch(e){setMessage(e.message||'Could not enable notifications.')}
     finally{setBusy(false)}
   }
@@ -28,16 +30,16 @@ export default function PushSetup(){
     try{
       const registration=await navigator.serviceWorker.getRegistration('/sw.js'),subscription=await registration?.pushManager.getSubscription();
       if(subscription){await api('push/subscription','DELETE',{endpoint:subscription.endpoint});await subscription.unsubscribe();}
-      setMessage('This device has been unsubscribed.');await refresh();
+      setMessage('{t('This device has been unsubscribed.')}');await refresh();
     }catch(e){setMessage(e.message||'Could not disable notifications.')}
     finally{setBusy(false)}
   }
   return <section className="card" style={{marginBottom:16}}>
     <div className="row" style={{justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
-      <div><h3 style={{margin:'0 0 5px'}}>Browser notifications</h3><p className="mut" style={{margin:0}}>Get booking, message and account alerts on this device, even when CORSA is not open.</p></div>
-      <div className="row" style={{flexWrap:'wrap'}}><button className="btn s" disabled={busy||!status.configured} onClick={enable}>{busy?'Please wait…':'Enable on this device'}</button><button className="btn s g" disabled={busy} onClick={disable}>Disable</button></div>
+      <div><h3 style={{margin:'0 0 5px'}}>{t('Browser notifications')}</h3><p className="mut" style={{margin:0}}>{t('Get booking, message and account alerts on this device, even when CORSA is not open.')}</p></div>
+      <div className="row" style={{flexWrap:'wrap'}}><button className="btn s" disabled={busy||!status.configured} onClick={enable}>{busy?'{t('Please wait…')}':'{t('Enable on this device')}'}</button><button className="btn s g" disabled={busy} onClick={disable}>{t('Disable')}</button></div>
     </div>
-    {!status.configured&&<p className="mut" role="status">VAPID keys still need to be configured in the deployment environment.</p>}
+    {!status.configured&&<p className="mut" role="status">{t('VAPID keys still need to be configured in the deployment environment.')}</p>}
     {status.configured&&<p className="mut">{status.subscriptions||0} device subscription(s) registered.</p>}
     {message&&<p role="status" className="mut">{message}</p>}
   </section>;
