@@ -415,7 +415,7 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
 
 // ---------- subscription billing via Fapshi
 owner('GET','billing/history',async({biz})=>{
-  const payments=(await list('payments')).filter(p=>p.bizId===biz.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20).map(p=>({transId:p.transId,months:p.months,amount:p.amount,status:p.status||'CREATED',createdAt:p.createdAt,applied:!!p.applied}));
+  const payments=(await list('payments')).filter(p=>p.bizId===biz.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20).map(p=>({transId:p.transId,months:p.months,amount:p.amount,status:p.status||'CREATED',createdAt:p.createdAt,applied:!!p.applied,receiptId:p.receiptId||null,paidAt:p.paidAt||null}));
   return J({payments});
 });
 owner('POST','billing/checkout',async({biz,body,user})=>{
