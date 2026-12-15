@@ -179,13 +179,55 @@ function Notifs(){
 }
 function Billing({b,on,reload}){
   const {t}=useLang();
-  const [m,setM]=useState(1),[msg,setMsg]=useState(''),d=t=>t?new Date(t).toLocaleDateString():'—';
-  useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){setMsg('Checking your payment…');
-    api('billing/verify','POST').then(r=>{setMsg(r.status==='SUCCESSFUL'?'Payment received. Subscription extended!':r.status==='PENDING'||r.status==='CREATED'?'Payment still pending. Refresh in a moment.':'Payment status: '+r.status);reload()}).catch(()=>setMsg(''))}},[]);
-  async function pay(){try{location.href=(await api('billing/checkout','POST',{months:m})).link}catch(e){setMsg(e.message)}}
-  return <div className="card"><h3>{t('Subscription')}</h3><p>Plan: <b>{xaf(b.price)} / month</b></p><p>Status: <b className={b.active?'ok':'err'}>{b.active?'Active':'Inactive'}</b></p>
-    <p>Free trial ends: {d(b.trialEndsAt)}<br/>Paid until: {d(b.paidUntil)}</p>
-    {on?<div className="row"><select style={{width:'auto'}} value={m} onChange={e=>setM(Number(e.target.value))}>{[1,3,6,12].map(x=><option key={x} value={x}>{x} month{x>1?'s':''} — {xaf(b.price*x)}</option>)}</select><button className="btn" onClick={pay}>Pay with Mobile Money (Fapshi)</button></div>
-    :<><h4>How to pay</h4><p>{b.instructions}</p></>}
-    {msg&&<p className="ok">{msg}</p>}</div>;
+  const [m,setM]=useState(1),[msg,setMsg]=useState(''),[kind,setKind]=useState(''),[busy,setBusy]=useState(false),[payments,setPayments]=useState([]);
+  const d=value=>value?new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'—';
+  const price=Number(b.price)||0,amount=price*m;
+  const trial=Number(b.trialEndsAt)>Date.now()&&Number(b.paidUntil||0)<=Date.now();
+  const expiry=Number(b.paidUntil)>Date.now()?b.paidUntil:b.trialEndsAt;
+  const loadHistory=()=>api('billing/history').then(r=>setPayments(r.payments||[])).catch(()=>setPayments([]));
+  useEffect(()=>{loadHistory()},[]);
+  useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){
+    setBusy(true);setKind('info');setMsg('Checking your payment securely with Fapshi…');
+    api('billing/verify','POST').then(async r=>{
+      const status=String(r.status||'UNKNOWN').toUpperCase();
+      setKind(status==='SUCCESSFUL'?'success':status==='PENDING'||status==='CREATED'?'info':'error');
+      setMsg(status==='SUCCESSFUL'?'Payment confirmed. Your subscription has been updated.':status==='PENDING'||status==='CREATED'?'Your payment is not confirmed yet. It may take a little while. You can refresh the status shortly.':status==='AMOUNT_MISMATCH'?'The payment amount did not match the expected amount. Please contact support before trying again.':'Payment status: '+status);
+      await loadHistory();await reload();
+    }).catch(()=>{setKind('error');setMsg('We could not verify the payment right now. Your payment has not been marked as successful. Try checking again shortly.')}).finally(()=>setBusy(false));
+  }},[]);
+  async function pay(){setBusy(true);setMsg('');setKind('');try{const r=await api('billing/checkout','POST',{months:m});if(!r.link)throw new Error('Payment link was not returned.');location.href=r.link}catch(e){setKind('error');setMsg(e.message||'Could not start payment. Please try again.');setBusy(false)}}
+  async function checkPayment(){setBusy(true);setKind('info');setMsg('Checking the latest payment status…');try{const r=await api('billing/verify','POST');const status=String(r.status||'UNKNOWN').toUpperCase();setKind(status==='SUCCESSFUL'?'success':status==='PENDING'||status==='CREATED'?'info':'error');setMsg(status==='SUCCESSFUL'?'Payment confirmed. Your subscription is up to date.':status==='PENDING'||status==='CREATED'?'Payment is still pending. Please check again shortly.':'Payment status: '+status);await loadHistory();await reload()}catch(e){setKind('error');setMsg(e.message||'Unable to check payment status.')}finally{setBusy(false)}}
+  const statusLabel=s=>({SUCCESSFUL:'Paid',CREATED:'Started',PENDING:'Pending',FAILED:'Failed',EXPIRED:'Expired'}[String(s||'').toUpperCase()]||s||'Unknown');
+  return <div className="billing-page">
+    <section className="billing-hero card">
+      <div className="billing-hero-copy"><span className="billing-kicker">CORSA BUSINESS · SUBSCRIPTION</span><h2>Keep your business online</h2><p>Your subscription keeps your public business page, online bookings and customer tools available.</p></div>
+      <div className="billing-status"><span className={'billing-status-dot '+(b.active?'is-active':'is-inactive')}></span><div><small>SUBSCRIPTION STATUS</small><b>{b.active?(trial?'Free trial active':'Active'):'Inactive'}</b></div></div>
+    </section>
+    <div className="billing-grid">
+      <section className="card billing-plan-card">
+        <div className="billing-card-head"><div><span className="billing-kicker">YOUR PLAN</span><h3>Business plan</h3></div><span className={'billing-pill '+(b.active?'good':'bad')}>{b.active?'Available':'Expired'}</span></div>
+        <div className="billing-price"><b>{xaf(price)}</b><span>/ month</span></div>
+        <p className="billing-muted">One simple subscription for your CORSA Business workspace.</p>
+        <div className="billing-facts">
+          <div><span>{trial?'Trial ends':'Current access ends'}</span><b>{d(expiry)}</b></div>
+          <div><span>Last paid-through date</span><b>{d(b.paidUntil)}</b></div>
+          <div><span>Renewal method</span><b>Mobile Money</b></div>
+        </div>
+        <div className="billing-includes"><b>Included in your plan</b><span>✓ Public business profile</span><span>✓ Online booking management</span><span>✓ Customer records and messaging</span><span>✓ Business notifications and AI tools</span></div>
+      </section>
+      <section className="card billing-checkout-card">
+        <span className="billing-kicker">RENEW OR EXTEND</span><h3>Choose your duration</h3><p className="billing-muted">Your selected period is added to your existing paid time, so renewing early does not waste the remaining days.</p>
+        <label className="billing-select-label" htmlFor="billing-duration">Subscription duration</label>
+        <select id="billing-duration" className="billing-duration" value={m} onChange={e=>setM(Number(e.target.value))}>{[1,3,6,12].map(x=><option key={x} value={x}>{x} month{x>1?'s':''} · {xaf(price*x)}</option>)}</select>
+        <div className="billing-total"><span>Total to pay</span><b>{xaf(amount)}</b></div>
+        {on?<button className="btn billing-pay-btn" disabled={busy||price<=0} onClick={pay}>{busy?'Please wait…':'Continue to Mobile Money payment'}</button>:<div className="billing-unavailable"><b>Online payment is not available yet</b><p>{b.instructions||'Please contact CORSA support for payment instructions.'}</p><a href="https://wa.me/237690479077" target="_blank" rel="noreferrer">Contact CORSA support ↗</a></div>}
+        <div className="billing-secure-note">Payments are processed by Fapshi. CORSA checks the transaction status before activating your subscription.</div>
+        {msg&&<div className={'billing-message '+kind} role="status">{msg}</div>}
+        {on&&<button className="billing-check-link" disabled={busy} onClick={checkPayment}>Check latest payment status</button>}
+      </section>
+    </div>
+    <section className="card billing-history-card"><div className="billing-card-head"><div><span className="billing-kicker">PAYMENT RECORDS</span><h3>Recent transactions</h3></div><button className="btn s g" onClick={loadHistory}>Refresh</button></div>
+      {payments.length?<div className="billing-history-list">{payments.map(p=><div className="billing-history-row" key={p.transId}><div className="billing-history-icon">↗</div><div className="billing-history-main"><b>{p.months} month{Number(p.months)>1?'s':''} subscription</b><small>{d(p.createdAt)} · Ref: {String(p.transId||'').slice(-10)}</small></div><div className="billing-history-amount"><b>{xaf(p.amount)}</b><span className={'billing-pill '+(String(p.status).toUpperCase()==='SUCCESSFUL'?'good':String(p.status).toUpperCase()==='FAILED'||String(p.status).toUpperCase()==='EXPIRED'?'bad':'pending')}>{statusLabel(p.status)}</span></div></div>)}</div>:<div className="billing-empty"><b>No transactions yet</b><span>Your successful and pending subscription payments will appear here.</span></div>}
+    </section>
+  </div>;
 }
