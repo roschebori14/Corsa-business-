@@ -10,13 +10,14 @@ import {limited} from '@/lib/rate';
 import {initiate,fapshiReady} from '@/lib/fapshi';
 import {applyPayment} from '@/lib/billing';
 import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
+import {slugifyBusinessName as slugify} from '@/lib/slug.js';
+import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
 const ERR=(m,s=400)=>J({error:m},s);
 const DAY=86400000;
 const emailKey=e=>e.toLowerCase().replace(/[.#$\[\]\/]/g,'_');
-const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,28)||'business';
 async function issueEmailToken(uid,type,ttl=86400000){
   const token=crypto.randomBytes(32).toString('hex'),hash=crypto.createHash('sha256').update(token).digest('hex');
   await set('emailActionTokens/'+hash,{uid,type,createdAt:Date.now(),expiresAt:Date.now()+ttl,usedAt:0});
@@ -345,9 +346,6 @@ owner('POST','upload-sign',async({biz,ip})=>{
 });
 
 // ---------- staff and team scheduling
-const dayOf=date=>['sun','mon','tue','wed','thu','fri','sat'][new Date(date+'T00:00:00Z').getUTCDay()];
-const validClock=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-const validWeekly=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([day,h])=>['mon','tue','wed','thu','fri','sat','sun'].includes(day)&&h&&typeof h==='object'&&(h.closed===true||(validClock(h.open)&&validClock(h.close)&&h.open<h.close)));
 owner('GET','staff',async({biz})=>J((await list('staff/'+biz.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||''))));
 owner('POST','staff',async({biz,body,user})=>{
   const name=String(body.name||'').trim(),email=String(body.email||'').trim().toLowerCase(),phone=String(body.phone||'').trim(),role=String(body.role||'staff').trim();
