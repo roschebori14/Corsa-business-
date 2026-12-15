@@ -342,7 +342,7 @@ async function handle(req,{params},method){
   for(const r of routes){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
     if(!r.p.every((s,i)=>s.startsWith(':')?(p[s.slice(1)]=decodeURIComponent(seg[i]),true):s===seg[i]))continue;
-    if(Object.values(p).some(v=>typeof v!=='string'||! /^[\\w-]{1,60}$/.test(v)))return ERR('Invalid route parameter',400);
+    if(Object.values(p).some(v=>typeof v!=='string'||! /^[\w-]{1,60}$/.test(v)))return ERR('Invalid route parameter',400);
     const user=await me();
     if(r.auth==='owner'&&(!user||user.role!=='owner'||!user.bizId))return ERR('Unauthorized',401);
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
