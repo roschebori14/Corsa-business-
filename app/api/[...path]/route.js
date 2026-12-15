@@ -247,7 +247,7 @@ owner('POST','services',async({biz,body})=>{
   const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name,price,duration,description,active:body.active!==false}); return J({ok:true});
 });
 owner('DELETE','services/:id',async({biz,p})=>{await del(`services/${biz.id}/${p.id}`);return J({ok:true})});
-owner('GET','bookings',async({biz})=>J((await list(`bookings/${biz.id}`)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))));
+owner('GET','bookings',async({biz})=>{const rows=(await db().ref(`bookings/${biz.id}`).orderByChild('createdAt').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)));});
 owner('POST','bookings',async({biz,body})=>{const r=await createBooking(biz,{...body,source:'manual'});return r.ok?J(r):ERR(r.error,409)});
 owner('POST','bookings/:id/status',async({biz,p,body})=>{
   if(!['confirmed','rejected','cancelled','completed','pending'].includes(body.status))return ERR('Bad status');
@@ -255,7 +255,7 @@ owner('POST','bookings/:id/status',async({biz,p,body})=>{
 });
 owner('POST','bookings/:id/reschedule',async({biz,p,body})=>{const r=await reschedule(biz,p.id,body.date,body.time);return r.ok?J(r):ERR(r.error,409)});
 owner('GET','slots',async({biz,q})=>{const s=await get(`services/${biz.id}/${q.get('service')}`);return J({slots:s?await slots(biz,s,q.get('date')):[]})});
-owner('GET','customers',async({biz})=>J((await list(`customers/${biz.id}`)).sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0))));
+owner('GET','customers',async({biz})=>{const rows=(await db().ref(`customers/${biz.id}`).orderByChild('lastBooking').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0)));});
 owner('PUT','customers/:key',async({biz,p,body})=>{await upd(`customers/${biz.id}/${p.key}`,{notes:String(body.notes||'').slice(0,2000),status:String(body.status||'').slice(0,30)});return J({ok:true})});
 owner('GET','conversations',async({biz})=>J((await list(`conversations/${biz.id}`)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))));
 owner('GET','conversations/:id',async({biz,p})=>{
