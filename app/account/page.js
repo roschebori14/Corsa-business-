@@ -4,7 +4,7 @@ import {api} from '@/lib/client';
 
 export default function CustomerAccount(){
   const [customer,setCustomer]=useState(null),[bookings,setBookings]=useState([]),[mode,setMode]=useState('login');
-  const [form,setForm]=useState({name:'',email:'',phone:'',password:''}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [form,setForm]=useState({name:'',email:'',phone:'',password:''}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[verifyNotice,setVerifyNotice]=useState(false);
   async function load(){
     try{const r=await api('customer/me');setCustomer(r.customer);const b=await api('customer/bookings');setBookings(b.bookings||[])}
     catch{setCustomer(null)}
@@ -15,14 +15,14 @@ export default function CustomerAccount(){
     e.preventDefault();setBusy(true);setError('');
     try{
       const path=mode==='register'?'customer/register':'customer/login';
-      await api(path,'POST',form);await load();
+      const result=await api(path,'POST',form);if(result.verificationRequired){setVerifyNotice(true);return;}await load();
     }catch(e){setError(e.message||'Unable to sign in. Please try again.')}
     finally{setBusy(false)}
   }
   async function signOut(){await api('customer/logout','POST',{});setCustomer(null);setBookings([])}
   return <main className="wrap" style={{maxWidth:900,minHeight:'75vh',paddingTop:40,paddingBottom:60}}>
     <a href="/" className="mut">← CORSA Business</a>
-    <header style={{margin:'28px 0'}}><span className="market-kicker dark">CUSTOMER ACCOUNT</span><h1 style={{margin:'8px 0'}}>Your bookings, in one place.</h1><p className="mut">Create an account to see appointments you have made with participating businesses using the same email address or phone number.</p></header>
+    <header style={{margin:'28px 0'}}><span className="market-kicker dark">CUSTOMER ACCOUNT</span><h1 style={{margin:'8px 0'}}>Your bookings, in one place.</h1><p className="mut">Create an account to see appointments you have made with participating businesses using the same verified email address.</p></header>
     {customer?<section className="card">
       <div className="row" style={{justifyContent:'space-between',alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px'}}>Welcome, {customer.name}</h2><p className="mut">{customer.email} {customer.phone?'· '+customer.phone:''}</p></div><button className="btn g" onClick={signOut}>Sign out</button></div>
       <h3 style={{marginTop:28}}>Booking history</h3>
@@ -38,7 +38,7 @@ export default function CustomerAccount(){
         {mode==='register'&&<><label htmlFor="customer-phone">Phone number</label><input id="customer-phone" type="tel" maxLength={40} value={form.phone} onChange={change('phone')}/></>}
         <label htmlFor="customer-password">Password</label><input id="customer-password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={mode==='login'?1:10} required value={form.password} onChange={change('password')}/>
         {mode==='register'&&<p className="mut">Use at least 10 characters. Keep your password private.</p>}
-        {error&&<p className="err" role="alert">{error}</p>}
+        {verifyNotice&&<div className="card" role="status"><b>Check your email to verify your account.</b><p className="mut">We sent a verification link. You must verify the email before viewing booking history.</p><button type="button" className="btn g" onClick={async()=>{try{await api('customer/resend-verification','POST',{email:form.email});setError('If the account is awaiting verification, a new link has been sent.')}catch(e){setError(e.message)}}}>Resend verification link</button></div>}{error&&<p className="err" role="alert">{error}</p>}
         <button className="btn" type="submit" disabled={busy} style={{marginTop:12}}>{busy?'Please wait…':mode==='register'?'Create customer account':'Sign in'}</button>
       </form>
     </section>}
