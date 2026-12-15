@@ -100,7 +100,7 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
   const u=await get('users/'+record.uid);if(!u)return ERR('Account not found',404);
   await upd('users/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
   if(u.bizId)await upd('businesses/'+u.bizId,{emailVerified:true,emailVerifiedAt:Date.now()});
-  await audit(u,'email_verified');return J({ok:true});
+  await del('emailActionTokens/'+hash);await audit(u,'email_verified');return J({ok:true});
 });
 R('POST','auth/forgot-password',null,async({body,ip})=>{
   if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
@@ -115,7 +115,7 @@ R('POST','auth/reset-password',null,async({body,ip})=>{
   const claim=await ref.transaction(v=>v&&v.type==='reset'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
   const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This reset link is invalid, expired or already used.',400);
   await upd('users/'+record.uid,{passHash:await bcrypt.hash(password,12),passwordChangedAt:Date.now()});
-  await audit({id:record.uid},'password_reset');return J({ok:true});
+  await del('emailActionTokens/'+hash);await audit({id:record.uid},'password_reset');return J({ok:true});
 });
 R('POST','auth/change-password',null,async({body,user,ip})=>{
   if(!user)return ERR('Unauthorized',401);if(await limited('password-change:'+user.id,5,3600000))return ERR('Too many attempts.',429);
