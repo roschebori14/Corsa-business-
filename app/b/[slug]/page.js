@@ -8,7 +8,7 @@ export default function Biz(){
   useEffect(()=>{api('public/'+slug).then(setB).catch(()=>setNf(true))},[slug]);
   if(nf)return <div className="wrap"><h2>Business not found</h2></div>; if(!b)return <p className="wrap">Loading…</p>;
   return <div><div className="cover" style={b.cover?{backgroundImage:`url(${b.cover})`}:{}}/>
-    <div className="wrap"><div className="row">{b.logo&&<img src={b.logo} height="64" style={{borderRadius:12}}/>}<div><h1>{b.name}</h1><span className="mut">{b.category}</span></div></div>
+    <div className="wrap"><div className="row">{b.logo&&<img src={b.logo} height="64" style={{borderRadius:12}}/>}<div><h1>{b.name} {b.verified&&<span title="Verified business" style={{display:'inline-flex',verticalAlign:'middle',alignItems:'center',gap:4,fontSize:12,fontWeight:800,color:'#08764f',background:'#dcf6e9',borderRadius:99,padding:'5px 9px'}}>✓ Verified</span>}</h1><span className="mut">{b.category}</span></div></div>
     <p>{b.description}</p>{!b.open&&<p className="err">Online booking is currently unavailable.</p>}
     <div className="card"><h3>Services</h3>{b.services.map(s=><div key={s.id} className="row" style={{justifyContent:'space-between',padding:'6px 0'}}><span><b>{s.name}</b> <span className="mut">{s.duration} min</span></span><b>{xaf(s.price)}</b></div>)}</div>
     {b.open&&<Book b={b} slug={slug}/>}
