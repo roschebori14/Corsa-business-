@@ -14,15 +14,15 @@ export default function PushSetup(){
   async function enable(){
     setBusy(true);setMessage('');
     try{
-      if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error('This browser does not support Web Push notifications.');
-      const config=await api('push/vapid-public');if(!config.configured||!config.publicKey)throw new Error('Push notifications are not configured by CORSA yet.');
-      const permission=await Notification.requestPermission();if(permission!=='granted')throw new Error('Notification permission was not granted.');
+      if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error(t('This browser does not support Web Push notifications.'));
+      const config=await api('push/vapid-public');if(!config.configured||!config.publicKey)throw new Error(t('Push notifications are not configured by CORSA yet.'));
+      const permission=await Notification.requestPermission();if(permission!=='granted')throw new Error(t('Notification permission was not granted.'));
       const registration=await navigator.serviceWorker.register('/sw.js');
       let subscription=await registration.pushManager.getSubscription();
       if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeKey(config.publicKey)});
       await api('push/subscription','POST',{subscription:subscription.toJSON()});
       setMessage(t('This device is subscribed to business alerts.'));await refresh();
-    }catch(e){setMessage(e.message||'Could not enable notifications.')}
+    }catch(e){setMessage(e.message||t('Could not enable notifications.'))}
     finally{setBusy(false)}
   }
   async function disable(){
@@ -31,7 +31,7 @@ export default function PushSetup(){
       const registration=await navigator.serviceWorker.getRegistration('/sw.js'),subscription=await registration?.pushManager.getSubscription();
       if(subscription){await api('push/subscription','DELETE',{endpoint:subscription.endpoint});await subscription.unsubscribe();}
       setMessage(t('This device has been unsubscribed.'));await refresh();
-    }catch(e){setMessage(e.message||'Could not disable notifications.')}
+    }catch(e){setMessage(e.message||t('Could not disable notifications.'))}
     finally{setBusy(false)}
   }
   return <section className="card" style={{marginBottom:16}}>
@@ -40,7 +40,7 @@ export default function PushSetup(){
       <div className="row" style={{flexWrap:'wrap'}}><button className="btn s" disabled={busy||!status.configured} onClick={enable}>{busy?t('Please wait…'):t('Enable on this device')}</button><button className="btn s g" disabled={busy} onClick={disable}>{t('Disable')}</button></div>
     </div>
     {!status.configured&&<p className="mut" role="status">{t('VAPID keys still need to be configured in the deployment environment.')}</p>}
-    {status.configured&&<p className="mut">{status.subscriptions||0} device subscription(s) registered.</p>}
+    {status.configured&&<p className="mut">{status.subscriptions||0} {t('device subscription(s) registered.')}</p>}
     {message&&<p role="status" className="mut">{message}</p>}
   </section>;
 }
