@@ -34,7 +34,11 @@ Each business's own customer payment info is a text block on its public page (cu
 - Business owners can choose a short, readable public URL based on their business name at `/b/<business-name>`. Previous slugs remain reserved and old links redirect to the current canonical URL.
 - New business slugs are limited to 28 characters. Existing businesses can change their URL from the dashboard profile settings.
 - The customer booking management link remains booking-scoped. Full customer sign-in/accounts across businesses are not implemented yet.
-- Web Push delivery, per-business online payment collection, deeper French localization, automated concurrency/tenant-isolation/AI guardrail integration tests, and error monitoring remain outstanding.
+- Customer accounts now use separate signed sessions and verified email addresses; customers can view matching booking history across businesses. Phone-only matching is intentionally excluded until phone ownership can be verified.
+- Filtered directory search uses normalized token indexes for business, category and location terms, with stable cursor pagination.
+- Browser Web Push uses VAPID subscriptions and an existing service worker; delivery is automatic for stored business notifications when VAPID keys are configured.
+- Businesses can connect their own Fapshi Initiate Pay service. Credentials are encrypted at rest with `BUSINESS_PAYMENT_ENCRYPTION_KEY`; payment status is independently re-queried from Fapshi and applied idempotently to the booking.
+- API exceptions can be sent to an optional HTTPS monitoring webhook with request payloads and credentials excluded.
 - WhatsApp Cloud API integration is intentionally excluded at the owner's request.
 
 
@@ -48,6 +52,8 @@ Each business's own customer payment info is a text block on its public page (cu
 ## External operations still requiring setup
 - Configure the Cloudinary upload preset described above.
 - Confirm Resend delivery with a real recipient on the verified sender domain.
+- Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` for browser push delivery.
+- Configure `BUSINESS_PAYMENT_ENCRYPTION_KEY` before businesses can store their Fapshi service credentials. Each business must create its own Fapshi service and test in Sandbox before switching to Live.
 - Configure and test scheduled Firebase backups using a protected external storage destination.
 - Optional server error monitoring is available through an HTTPS webhook (`ERROR_MONITORING_WEBHOOK`). Events contain sanitized error metadata only, not request bodies, cookies or credentials.
 - Run a small Fapshi live payment only with an authorized test transaction and verify the receipt and paid-through date.
