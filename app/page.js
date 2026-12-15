@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {api} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
+import TawkSupport from '@/components/TawkSupport';
 const categories=['Beauty & Salon','Barber','Restaurant & Food','Hotel & Accommodation','Health & Clinic','Fitness & Wellness','Education','Automotive & Repair','Photography & Events','Professional Services','Retail & Shopping','Other'];
 export default function Home({initialCategory=''}){
  const {t}=useLang();
@@ -9,7 +10,7 @@ export default function Home({initialCategory=''}){
  async function search(next={}){setLoading(true);setError('');try{const p=new URLSearchParams();const term=next.q??q,loc=next.location??location,cat=next.category??category;if(term)p.set('q',term);if(loc)p.set('location',loc);if(cat)p.set('category',cat);p.set('limit','24');const r=await api('public/directory?'+p.toString());setItems(r.items||[]);setTotal(r.total||0)}catch(e){setError('We could not load businesses right now. Please try again.')}finally{setLoading(false)}}
  useEffect(()=>{search({category:initialCategory})},[]);
  const chooseCategory=c=>{setCategory(c);search({category:c})};
- return <main>
+ return <main><TawkSupport/>
   <header className="market-hero"><nav className="market-nav"><a className="site-brand" href="/" aria-label="CORSA Business home"><span className="market-brand-mark">C</span><span className="market-brand-copy">CORSA <small>BUSINESS</small></span></a><div className="market-nav-links"><a href="#directory">{t('Explore businesses')}</a><a href="#for-business">{t('For business owners')}</a></div><div className="market-nav-actions"><LanguageSwitch/><a className="market-signin" href="/login">{t('Business sign in')}</a><a className="market-nav-cta" href="/login?mode=register">{t('List your business')} <span aria-hidden="true">↗</span></a></div></nav>
    <div className="market-intro"><span className="market-kicker">{t('Discover local businesses')}</span><h1>{t('Find the right service.')}<br/>{t('Book with confidence.')}</h1><p>{t('Explore local businesses, compare services and arrange your next appointment.')}</p>
     <form className="market-search" onSubmit={e=>{e.preventDefault();search()}}><label className="sr-only" htmlFor="market-q">{t('Business, service or category')}</label><input id="market-q" value={q} onChange={e=>setQ(e.target.value)} placeholder={t('Business, service or category')}/><label className="sr-only" htmlFor="market-location">{t('Town or neighbourhood')}</label><input id="market-location" value={location} onChange={e=>setLocation(e.target.value)} placeholder={t('Town or neighbourhood')}/><button className="btn" type="submit">{t('Search')}</button></form>
