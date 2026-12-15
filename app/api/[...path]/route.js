@@ -448,7 +448,8 @@ R('GET','cron/reminders',null,async({req})=>{
   return J({sent});
 });
 
-async function handle(req,{params},method){
+async function handle(req,context,method){
+  const {params}=await context;
   const seg=params.path,q=new URL(req.url).searchParams,ip=(req.headers.get('x-forwarded-for')||'x').split(',')[0];
   let body={}; if(method!=='GET'){try{body=await req.json()}catch{}}
   for(const r of routes){
