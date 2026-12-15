@@ -1,6 +1,18 @@
 import './globals.css';
 import Script from 'next/script';
-export const metadata={title:'CORSA Business',description:'One platform. Thousands of independent businesses.',manifest:'/manifest.json',appleWebApp:{capable:true,title:'CORSA'}};
+const siteUrl=process.env.APP_URL||'https://corsa-business.vercel.app';
+export const metadata={
+ metadataBase:new URL(siteUrl),
+ title:{default:'CORSA Business | Discover services and book local businesses',template:'%s | CORSA Business'},
+ description:'Discover trusted local businesses, explore services and book appointments online with CORSA Business. Find salons, restaurants, wellness services and more.',
+ applicationName:'CORSA Business',
+ keywords:['business directory Cameroon','book appointments online','local businesses','salons','restaurants','service providers','CORSA Business'],
+ alternates:{canonical:'/'},
+ openGraph:{type:'website',url:'/',siteName:'CORSA Business',title:'Discover local businesses and book services | CORSA Business',description:'Explore businesses, compare services and book appointments online.'},
+ twitter:{card:'summary_large_image',title:'CORSA Business | Discover and book local services',description:'Find businesses, explore services and book appointments online.'},
+ manifest:'/manifest.json',
+ appleWebApp:{capable:true,title:'CORSA'}
+};
 export const viewport={themeColor:'#0f766e',width:'device-width',initialScale:1};
 export default function L({children}){return <html lang="en"><body>{children}
 <Script id="sw" strategy="afterInteractive">{`if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')`}</Script></body></html>}
