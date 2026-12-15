@@ -317,6 +317,56 @@ owner('POST','upload-sign',async({biz,ip})=>{
   return J({cloud:c,key:k,ts,folder,preset:p,sig,resourceType:'image'});
 });
 
+// ---------- staff and team scheduling
+const validClock=v=>typeof v==='string'&&/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+const validWeekly=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([day,h])=>['mon','tue','wed','thu','fri','sat','sun'].includes(day)&&h&&typeof h==='object'&&(h.closed===true||(validClock(h.open)&&validClock(h.close)&&h.open<h.close)));
+owner('GET','staff',async({biz})=>J((await list('staff/'+biz.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||''))));
+owner('POST','staff',async({biz,body,user})=>{
+  const name=String(body.name||'').trim(),email=String(body.email||'').trim().toLowerCase(),phone=String(body.phone||'').trim(),role=String(body.role||'staff').trim();
+  if(!name||name.length>100||email.length>160||phone.length>40||!['staff','manager'].includes(role))return ERR('Enter a valid staff name, contact details and role.');
+  const availability=body.availability||biz.hours||{};
+  if(!validWeekly(availability))return ERR('Check the staff member weekly availability.');
+  const id=newId(),row={id,bizId:biz.id,name,email,phone,role,active:body.active!==false,availability,createdAt:Date.now(),updatedAt:Date.now()};
+  await set('staff/'+biz.id+'/'+id,row);await audit(user,'staff_created',id);return J({ok:true,staff:row});
+});
+owner('PUT','staff/:id',async({biz,p,body,user})=>{
+  const old=await get('staff/'+biz.id+'/'+p.id);if(!old)return ERR('Staff member not found.',404);
+  const patch={updatedAt:Date.now()};
+  if(typeof body.name==='string'){const v=body.name.trim();if(!v||v.length>100)return ERR('Staff name must be 1 to 100 characters.');patch.name=v;}
+  if(typeof body.email==='string'){const v=body.email.trim().toLowerCase();if(v.length>160)return ERR('Email is too long.');patch.email=v;}
+  if(typeof body.phone==='string'){const v=body.phone.trim();if(v.length>40)return ERR('Phone is too long.');patch.phone=v;}
+  if(body.role!==undefined){if(!['staff','manager'].includes(body.role))return ERR('Invalid staff role.');patch.role=body.role;}
+  if(body.active!==undefined)patch.active=!!body.active;
+  if(body.availability!==undefined){if(!validWeekly(body.availability))return ERR('Check the staff member weekly availability.');patch.availability=body.availability;}
+  await upd('staff/'+biz.id+'/'+p.id,patch);await audit(user,'staff_updated',p.id);return J({ok:true});
+});
+owner('DELETE','staff/:id',async({biz,p,user})=>{
+  const member=await get('staff/'+biz.id+'/'+p.id);if(!member)return ERR('Staff member not found.',404);
+  const active=(await list('bookings/'+biz.id)).some(b=>b.staffId===p.id&&['pending','confirmed'].includes(b.status));
+  if(active)return ERR('Reassign or complete this staff member’s upcoming bookings before removing them.',409);
+  await del('staff/'+biz.id+'/'+p.id);await audit(user,'staff_deleted',p.id);return J({ok:true});
+});
+owner('GET','calendar',async({biz,q})=>{
+  const date=String(q.get('date')||nowLocal(biz).date),range=Math.max(1,Math.min(31,Number(q.get('days')||7)));
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return ERR('Use a valid start date (YYYY-MM-DD).');
+  const start=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(start))return ERR('Invalid date.');
+  const end=new Date(start+range*DAY).toISOString().slice(0,10);
+  const staff=await list('staff/'+biz.id),rows=await list('bookings/'+biz.id);
+  return J({start:date,end,days:range,staff,bookings:rows.filter(b=>b.date>=date&&b.date<end).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))});
+});
+owner('POST','bookings/:id/assign',async({biz,p,body,user})=>{
+  const booking=await get('bookings/'+biz.id+'/'+p.id);if(!booking)return ERR('Booking not found.',404);
+  const staffId=String(body.staffId||'');
+  if(staffId){const member=await get('staff/'+biz.id+'/'+staffId);if(!member||member.active===false)return ERR('Choose an active staff member.',400);}
+  await upd('bookings/'+biz.id+'/'+p.id,{staffId:staffId||null,staffName:staffId?(await get('staff/'+biz.id+'/'+staffId)).name:null,assignedAt:Date.now()});
+  await audit(user,'booking_staff_assignment',p.id+' -> '+(staffId||'unassigned'));return J({ok:true});
+});
+owner('GET','customers/:key/bookings',async({biz,p})=>{
+  const customer=await get('customers/'+biz.id+'/'+p.key);if(!customer)return ERR('Customer not found.',404);
+  const rows=(await list('bookings/'+biz.id)).filter(b=>String(b.phone||'').replace(/\\D/g,'')===String(customer.phone||'').replace(/\\D/g,''));
+  return J({customer,bookings:rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,100)});
+});
+
 // ---------- super admin
 const sup=(m,p,fn)=>R(m,p,'super',fn);
 sup('GET','super/overview',async()=>{
