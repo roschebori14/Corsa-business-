@@ -67,6 +67,23 @@ R('GET','me',null,async({user})=>{
     integrations:{fapshi:fapshiReady(),ai:!!process.env.GEMINI_API_KEY,cloudinary:!!process.env.CLOUDINARY_CLOUD_NAME,email:!!process.env.RESEND_API_KEY}});
 });
 
+// ---------- public business directory
+R('GET','public/directory',null,async({q})=>{
+  const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100);
+  const category=String(q.get('category')||'').trim().toLowerCase().slice(0,80);
+  const location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
+  const page=Math.max(1,Math.min(1000,Number(q.get('page')||1)||1));
+  const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
+  let businesses=(await list('businesses')).filter(b=>b.status==='active'&&b.slug&&b.name);
+  businesses=businesses.filter(b=>{
+    const hay=[b.name,b.description,b.category,b.address,...Object.values(b.socials||{})].join(' ').toLowerCase();
+    return (!query||hay.includes(query))&&(!category||String(b.category||'').toLowerCase()===category)&&(!location||String(b.address||'').toLowerCase().includes(location));
+  });
+  businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
+  const total=businesses.length,items=businesses.slice((page-1)*limit,page*limit).map(b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0}));
+  return J({items,total,page,limit,pages:Math.ceil(total/limit)});
+});
+
 // ---------- public (customer)
 R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
 R('GET','public/:slug/slots',null,async({p,q})=>{
