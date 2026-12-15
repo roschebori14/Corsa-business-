@@ -34,7 +34,7 @@ Staff-specific calendars and assignments, full customer accounts and cross-booki
 
 ## Security configuration
 - Publish `database.rules.json` in Firebase Realtime Database. The Admin SDK uses service credentials and is not restricted by client database rules.
-- Configure a Cloudinary **signed upload preset** and set `CLOUDINARY_UPLOAD_PRESET`. In the preset, allow only JPG, PNG and WebP and set a 5 MB maximum file size. Uploads are sent only to Cloudinary's image endpoint.
+- Configure a Cloudinary **signed upload preset** and set `CLOUDINARY_UPLOAD_PRESET`. Restrict it to JPG, PNG and WebP and the application-owned folder policy. The browser rejects files over 5 MB before upload; Cloudinary upload presets do not provide a per-preset file-size limit, so this is a client-side usability limit, not a server-enforced security boundary. Apply any available account-level upload limits in Cloudinary as an additional safeguard.
 - Configure Resend with a verified sending domain and set `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL`. New owner registrations require email verification; password reset links are single-use and expire.
 - Rate limits use Firebase transactions under `rateLimits/`; daily page-view counts are stored under `pageVisitDaily/` and individual visits do not trigger email.
 - Security response headers are configured in `next.config.mjs`. CSP is report-only until all third-party integrations have been tested.
