@@ -16,6 +16,18 @@ const ERR=(m,s=400)=>J({error:m},s);
 const DAY=86400000;
 const emailKey=e=>e.toLowerCase().replace(/[.#$\[\]\/]/g,'_');
 const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'business';
+async function issueEmailToken(uid,type,ttl=86400000){
+  const token=crypto.randomBytes(32).toString('hex'),hash=crypto.createHash('sha256').update(token).digest('hex');
+  await set('emailActionTokens/'+hash,{uid,type,createdAt:Date.now(),expiresAt:Date.now()+ttl,usedAt:0});
+  return token;
+}
+async function sendActionLink(email,uid,type){
+  const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\\/$/,'');
+  const path=type==='verify'?'verify-email':'reset-password';
+  const subject=type==='verify'?'Verify your CORSA Business email':'Reset your CORSA Business password';
+  const body='Open this link: '+base+'/'+path+'?token='+token+'\nThis link expires in 24 hours.';
+  return sendEmail(email,subject,body);
+}
 const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map(d=>[d,{open:'08:00',close:'18:00',closed:d==='sun'}]));
 const audit=(u,action,detail)=>set(`audit/${newId()}`,{at:Date.now(),by:u?.email||'anon',action,detail:detail||''});
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
@@ -45,9 +57,10 @@ R('POST','auth/register',null,async({body,ip})=>{
   const uid=newId(),bid=newId();
   const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
-  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',createdAt:Date.now()});
-  await set(`userByEmail/${emailKey(email)}`,uid); await issue({id:uid}); await audit({email},'register',bid);
-  return J({ok:true,pendingApproval:true});
+  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:false,createdAt:Date.now()});
+  await set(`userByEmail/${emailKey(email)}`,uid); await audit({email},'register',bid);
+  const delivery=await sendActionLink(email,uid,'verify');
+  return J({ok:true,pendingApproval:true,verificationRequired:true,emailSent:!!delivery.ok});
 });
 R('POST','auth/login',null,async({body,ip})=>{
   if(await limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
@@ -58,7 +71,48 @@ R('POST','auth/login',null,async({body,ip})=>{
   const u=uid&&await get(`users/${uid}`);
   if(!u||!(await bcrypt.compare(body.password||'',u.passHash))){await audit({email},'login_failed');return ERR('Invalid email or password',401)}
   if(u.status==='suspended')return ERR('Account suspended',403);
+  if(u.role==='owner'&&u.emailVerified===false)return ERR('Please verify your email before signing in. Request a new verification link if needed.',403);
   await issue(u); await audit(u,'login'); return J({ok:true,role:u.role});
+});
+R('POST','auth/resend-verification',null,async({body,ip})=>{
+  if(await limited('verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  if(u&&u.role==='owner'&&u.emailVerified!==true){const sent=await sendActionLink(email,uid,'verify');return J({ok:true,emailSent:!!sent.ok});}
+  return J({ok:true});
+});
+R('POST','auth/verify-email',null,async({body,ip})=>{
+  if(await limited('verify-token:'+ip,20,3600000))return ERR('Too many attempts',429);
+  const token=String(body.token||'');if(!/^[a-f0-9]{64}$/.test(token))return ERR('Invalid or expired verification link',400);
+  const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
+  const claim=await ref.transaction(v=>v&&v.type==='verify'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This verification link is invalid, expired or already used.',400);
+  const u=await get('users/'+record.uid);if(!u)return ERR('Account not found',404);
+  await upd('users/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
+  if(u.bizId)await upd('businesses/'+u.bizId,{emailVerified:true,emailVerifiedAt:Date.now()});
+  await audit(u,'email_verified');return J({ok:true});
+});
+R('POST','auth/forgot-password',null,async({body,ip})=>{
+  if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
+  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\\/$/,'');await sendEmail(email,'Reset your CORSA Business password','Open this link: '+base+'/reset-password?token='+token+'\nThis link expires in one hour.');}
+  return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
+});
+R('POST','auth/reset-password',null,async({body,ip})=>{
+  if(await limited('reset:'+ip,8,3600000))return ERR('Too many attempts. Try again later.',429);
+  const token=String(body.token||''),password=String(body.password||'');if(!/^[a-f0-9]{64}$/.test(token)||password.length<10||password.length>128)return ERR('Use a valid reset link and a password of at least 10 characters.');
+  const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
+  const claim=await ref.transaction(v=>v&&v.type==='reset'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This reset link is invalid, expired or already used.',400);
+  await upd('users/'+record.uid,{passHash:await bcrypt.hash(password,12),passwordChangedAt:Date.now()});
+  await audit({id:record.uid},'password_reset');return J({ok:true});
+});
+R('POST','auth/change-password',null,async({body,user,ip})=>{
+  if(!user)return ERR('Unauthorized',401);if(await limited('password-change:'+user.id,5,3600000))return ERR('Too many attempts.',429);
+  const current=String(body.currentPassword||''),next=String(body.newPassword||'');
+  if(next.length<10||next.length>128)return ERR('New password must be 10 to 128 characters.');
+  const fresh=await get('users/'+user.id);if(!fresh||!(await bcrypt.compare(current,fresh.passHash)))return ERR('Current password is incorrect.',403);
+  await upd('users/'+user.id,{passHash:await bcrypt.hash(next,12),passwordChangedAt:Date.now()});
+  await audit(fresh,'password_changed');return J({ok:true});
 });
 R('POST','auth/logout',null,async()=>{logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
