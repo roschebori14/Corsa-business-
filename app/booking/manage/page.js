@@ -1,16 +1,15 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {useSearchParams} from 'next/navigation';
-
 export default function ManageBooking(){
-  const params=useSearchParams();
-  const slug=params.get('slug')||'',id=params.get('id')||'',token=params.get('token')||'';
+  const [params,setParams]=useState({slug:'',id:'',token:''});
+  const {slug,id,token}=params;
   const [booking,setBooking]=useState(null),[date,setDate]=useState(''),[time,setTime]=useState(''),[slots,setSlots]=useState([]),[message,setMessage]=useState('Loading booking…'),[busy,setBusy]=useState(false);
   const load=async()=>{
     try{const r=await fetch('/api/public/'+encodeURIComponent(slug)+'/booking/'+encodeURIComponent(id)+'?token='+encodeURIComponent(token));const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load booking');setBooking(d.booking);setDate(d.booking.date);setMessage('Your booking is ready to manage.');}
     catch(e){setMessage(e.message);}
   };
-  useEffect(()=>{if(slug&&id&&token)load();else setMessage('This booking link is incomplete.');},[slug,id,token]);
+  useEffect(()=>{const q=new URLSearchParams(window.location.search);setParams({slug:q.get('slug')||'',id:q.get('id')||'',token:q.get('token')||''});},[]);
+  useEffect(()=>{if(slug&&id&&token)load();else if(slug||id||token)setMessage('This booking link is incomplete.');},[slug,id,token]);
   useEffect(()=>{if(!booking||!date)return;fetch('/api/public/'+encodeURIComponent(slug)+'/slots?service='+encodeURIComponent(booking.serviceId)+'&date='+encodeURIComponent(date)).then(r=>r.json()).then(d=>setSlots(d.slots||[])).catch(()=>setSlots([]));},[booking,date,slug]);
   const act=async(action,body={})=>{
     setBusy(true);setMessage('');
