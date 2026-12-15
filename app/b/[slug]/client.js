@@ -9,15 +9,45 @@ export default function BizClient({slug}){
   const [b,setB]=useState(null),[nf,setNf]=useState(false);
   useEffect(()=>{api('public/'+slug).then(setB).catch(()=>setNf(true))},[slug]);
   if(nf)return <div className="wrap"><h2>{t('Business not found')}</h2></div>; if(!b)return <p className="wrap">{t('Loading…')}</p>;
-  return <div><div className="cover" style={b.cover?{backgroundImage:`url(${b.cover})`}:{}}/>
-    <div className="wrap"><div className="row" style={{justifyContent:'flex-end'}}><LanguageSwitch/></div>{b&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({'@context':'https://schema.org','@type':'LocalBusiness',name:b.name,description:b.description,url:'https://corsa-business.vercel.app'+pathname,image:b.cover||b.logo||undefined,telephone:b.phone||undefined,email:b.email||undefined,address:b.address?{'@type':'PostalAddress',streetAddress:b.address,addressCountry:'CM'}:undefined,openingHoursSpecification:Object.entries(b.hours||{}).filter(([,h])=>h&&!h.closed).map(([day,h])=>({'@type':'OpeningHoursSpecification',dayOfWeek:({'mon':'Monday','tue':'Tuesday','wed':'Wednesday','thu':'Thursday','fri':'Friday','sat':'Saturday','sun':'Sunday'})[day],opens:h.open,closes:h.close})),hasOfferCatalog:{'@type':'OfferCatalog',name:'Services',itemListElement:(b.services||[]).map(s=>({'@type':'Offer','itemOffered':{'@type':'Service',name:s.name,description:s.description},price:s.price,priceCurrency:'XAF'}))}})}}/>}<div className="row">{b.logo&&<img src={b.logo} height="64" style={{borderRadius:12}}/>}<div><h1>{b.name} {b.verified&&<span title={t('Verified business')} style={{display:'inline-flex',verticalAlign:'middle',alignItems:'center',gap:4,fontSize:12,fontWeight:800,color:'#08764f',background:'#dcf6e9',borderRadius:99,padding:'5px 9px'}}>✓ Verified</span>}</h1><span className="mut">{b.category}</span></div></div>
-    <p>{b.description}</p>{b.website&&<p><a href={b.website} target="_blank" rel="noreferrer">{t('Visit website ↗')}</a></p>}{b.socials?.instagram&&<p><a href={b.socials.instagram.startsWith('http')?b.socials.instagram:'https://instagram.com/'+b.socials.instagram.replace('@','')} target="_blank" rel="noreferrer">Instagram</a></p>}{b.socials?.facebook&&<p><a href={b.socials.facebook} target="_blank" rel="noreferrer">Facebook</a></p>}{!b.open&&<p className="err">{t('Online booking is currently unavailable.')}</p>}
-    <div className="card"><h3>{t('Services')}</h3>{b.services.map(s=><div key={s.id} className="row" style={{justifyContent:'space-between',padding:'6px 0'}}><span><b>{s.name}</b> <span className="mut">{s.duration} min</span></span><b>{xaf(s.price)}</b></div>)}</div>
-    {b.open&&<Book b={b} slug={slug}/>}
-    <div className="grid"><div className="card"><h3>{t('Hours')}</h3>{Object.entries(DN).map(([k,n])=>{const h=b.hours?.[k];return <div key={k}>{n}: {h&&!h.closed?`${h.open} – ${h.close}`:t('Closed')}</div>})}</div>
-    <div className="card"><h3>{t('Contact')}</h3>{b.address&&<div>📍 {b.address}</div>}{b.phone&&<div>📞 {b.phone}</div>}{b.email&&<div>✉️ {b.email}</div>}{b.policies&&<p className="mut">{b.policies}</p>}</div></div>
-    {b.paymentInfo&&<div className="card"><h3>{t('How to pay')}</h3><p style={{whiteSpace:'pre-wrap'}}>{b.paymentInfo}</p></div>}
-    {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}</div></div>;
+  const mapUrl=b.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.address):'';
+  const phoneDigits=String(b.phone||'').replace(/[^0-9]/g,'');
+  const whatsapp=phoneDigits?'https://wa.me/'+phoneDigits:'';
+  return <main className="public-profile">
+    <div className="profile-hero" style={b.cover?{backgroundImage:'linear-gradient(90deg,rgba(8,20,38,.78),rgba(8,20,38,.16)),url('+b.cover+')'}:{}}>
+      <div className="profile-hero-nav"><a href="/" className="profile-back">← {t('Explore businesses')}</a><LanguageSwitch/></div>
+      <div className="profile-hero-inner">
+        <div className="profile-identity">
+          <div className="profile-logo">{b.logo?<img src={b.logo} alt={b.name+' logo'}/>:<span>{b.name.slice(0,1).toUpperCase()}</span>}</div>
+          <div className="profile-title"><span className="profile-category">{t(b.category)}</span><h1>{b.name}</h1>
+            <div className="profile-badges">{b.verified&&<span className="profile-verified">✓ {t('Verified business')}</span>}<span className={b.open?'profile-open':'profile-closed'}>{b.open?'● '+t('Accepting bookings'):'● '+t('Booking unavailable')}</span></div>
+            {b.address&&<a className="profile-address" href={mapUrl} target="_blank" rel="noreferrer">⌖ {b.address} ↗</a>}
+          </div>
+        </div>
+        <div className="profile-hero-actions"><button className="btn profile-book-cta" onClick={()=>document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'})}>{t('Book an appointment')} ↓</button><button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(location.href)}}>{t('Share page')}</button></div>
+      </div>
+    </div>
+    <div className="wrap profile-layout">
+      <div className="profile-main">
+        <section className="profile-section profile-about"><div className="profile-section-heading"><span>{t('WELCOME')}</span><h2>{t('About this business')}</h2></div><p>{b.description||t('Explore services and booking information.')}</p>
+          <div className="profile-quickfacts">{b.address&&<a href={mapUrl} target="_blank" rel="noreferrer"><b>⌖</b><span>{t('Location')}<small>{b.address}</small></span></a>}{b.phone&&<a href={'tel:'+b.phone}><b>☎</b><span>{t('Call business')}<small>{b.phone}</small></span></a>}{b.website&&<a href={b.website} target="_blank" rel="noreferrer"><b>↗</b><span>{t('Website')}<small>{t('Visit website')}</small></span></a>}</div>
+        </section>
+        <section className="profile-section"><div className="profile-section-heading"><span>{t('WHAT WE OFFER')}</span><h2>{t('Services and pricing')}</h2><p>{t('Choose a service to see the price and appointment duration.')}</p></div>
+          {b.services?.length?<div className="profile-services">{b.services.map(s=><article className="profile-service" key={s.id}><div className="profile-service-icon">✦</div><div className="profile-service-copy"><h3>{s.name}</h3>{s.description&&<p>{s.description}</p>}<small>◷ {s.duration} {t('minutes')}</small></div><div className="profile-service-price"><b>{xaf(s.price)}</b><button onClick={()=>document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'})} disabled={!b.open}>{t('Book')}</button></div></article>)}</div>:<div className="profile-empty">{t('No services have been published yet.')}</div>}
+        </section>
+        {b.open&&<div id="profile-booking" className="profile-booking-wrap"><Book b={b} slug={slug}/></div>}
+        <section className="profile-section"><div className="profile-section-heading"><span>{t('PLAN YOUR VISIT')}</span><h2>{t('Opening hours')}</h2></div><div className="profile-hours">{Object.entries(DN).map(([k,n])=>{const h=b.hours?.[k];return <div key={k}><span>{t(n)}</span><b>{h&&!h.closed?h.open+' – '+h.close:t('Closed')}</b></div>})}</div></section>
+        {b.policies&&<section className="profile-section"><div className="profile-section-heading"><span>{t('GOOD TO KNOW')}</span><h2>{t('Business policies')}</h2></div><p className="profile-policy">{b.policies}</p></section>}
+        {b.paymentInfo&&<section className="profile-section"><div className="profile-section-heading"><span>{t('PAYMENT')}</span><h2>{t('Payment information')}</h2></div><p className="profile-policy">{b.paymentInfo}</p></section>}
+      </div>
+      <aside className="profile-aside">
+        <section className="profile-aside-card"><span className="profile-aside-kicker">{t('READY TO BOOK?')}</span><h3>{t('Make your next appointment')}</h3><p>{t('Choose a service and request a time directly from this page. No customer account is required.')}</p><button className="btn block" disabled={!b.open||!b.services?.length} onClick={()=>document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'})}>{t('Book now')}</button>{!b.open&&<small>{t('Online booking is currently unavailable.')}</small>}</section>
+        <section className="profile-aside-card"><h3>{t('Contact this business')}</h3>{b.phone&&<a href={'tel:'+b.phone} className="profile-contact-link">☎ {t('Call')} · {b.phone}</a>}{whatsapp&&<a href={whatsapp} target="_blank" rel="noreferrer" className="profile-contact-link">◉ WhatsApp</a>}{b.email&&<a href={'mailto:'+b.email} className="profile-contact-link">✉ {b.email}</a>}{mapUrl&&<a href={mapUrl} target="_blank" rel="noreferrer" className="profile-contact-link">⌖ {t('Get directions')}</a>}{b.website&&<a href={b.website} target="_blank" rel="noreferrer" className="profile-contact-link">↗ {t('Official website')}</a>}{b.socials?.instagram&&<a href={b.socials.instagram.startsWith('http')?b.socials.instagram:'https://instagram.com/'+b.socials.instagram.replace('@','')} target="_blank" rel="noreferrer" className="profile-contact-link">◎ Instagram</a>}{b.socials?.facebook&&<a href={b.socials.facebook} target="_blank" rel="noreferrer" className="profile-contact-link">f Facebook</a>}</section>
+        {b.aiEnabled&&<div className="profile-ai-note">✦ {t('Have a question?')}<br/><span>{t('Chat with the business assistant using the button at the bottom of this page.')}</span></div>}
+      </aside>
+    </div>
+    <footer className="profile-footer"><a href="/">CORSA <b>Business</b></a><span>{t('Discover local businesses and book with confidence.')}</span></footer>
+    {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}
+  </main>;
 }
 function Book({b,slug}){
   const {t}=useLang();
@@ -27,7 +57,7 @@ function Book({b,slug}){
   async function go(){setErr('');try{setRes((await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone})).booking)}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
   if(res)return <div className="card"><h3 className="ok">{res.status==='confirmed'?'Booking confirmed':'Request received'}</h3><p>{res.serviceName} — {res.date} at {res.time}<br/>Reference: <b>{res.ref}</b></p></div>;
   if(!b.services.length)return null;
-  return <div className="card"><h3>{t('Book an appointment')}</h3><div className="grid"><div><label>{t('Service')}</label><select value={f.serviceId} onChange={s('serviceId')}>{b.services.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+  return <div className="card profile-booking-card"><div className="profile-section-heading"><span>{t('BOOK DIRECTLY')}</span><h2>{t('Book an appointment')}</h2><p>{t('Complete the details below. You can book without creating an account.')}</p></div><div className="grid"><div><label>{t('Service')}</label><select value={f.serviceId} onChange={s('serviceId')}>{b.services.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div><label>{t('Date')}</label><input type="date" min={today()} value={f.date} onChange={s('date')}/></div></div>
     <label>{t('Available times')}</label><div className="row">{sl.map(t=><button key={t} className={'slot'+(f.time===t?' on':'')} onClick={()=>setF({...f,time:t})}>{t}</button>)}{!sl.length&&<span className="mut">{t('No free times on this date.')}</span>}</div>
     <div className="grid"><div><label>{t('Your name')}</label><input onChange={s('name')}/></div><div><label>{t('Phone')}</label><input onChange={s('phone')}/></div><div><label>{t('Email (optional)')}</label><input onChange={s('email')}/></div></div>
