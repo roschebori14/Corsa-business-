@@ -23,13 +23,13 @@ Next.js 16 + Firebase Realtime Database (server-side via firebase-admin) + Cloud
 Business clicks Pay -> /api/billing/checkout creates a Fapshi payment link (amount = price x months) -> after payment Fapshi redirects to /dashboard?paid=1 and/or calls the webhook `APP_URL/api/fapshi/webhook` (set it in your Fapshi dashboard). The server never trusts the webhook body: it re-reads the status from Fapshi and extends `paidUntil` exactly once. Super admin '+1 month paid' stays as a manual fallback.
 Each business's own customer payment info is a text block on its public page (customers pay the business directly, manually).
 
-## Customer booking management
+## Staff scheduling\n- Owners can create, edit, deactivate and remove staff profiles. Each staff member has weekly working hours.\n- The owner dashboard includes a seven-day booking calendar and staff assignment controls. Assignments are rejected when the staff member is inactive, outside their working hours, or already has an overlapping pending/confirmed booking.\n- Staff records and assignments are scoped to the owning business.\n\n## Customer booking management
 - After booking, customers receive a private, high-entropy management link. Its token is stored only as a SHA-256 hash and expires after 180 days.
 - The link allows customers to view, cancel, or reschedule pending/confirmed bookings. Rescheduling rechecks availability and uses the same atomic slot-locking mechanism as new bookings.
 - Customers should keep the management link private. It grants access to that booking only; it is not a full customer login/account system.
 
 ## Remaining product work
-Staff-specific calendars and assignments, full customer accounts and cross-booking history, Web Push, official WhatsApp Cloud API, per-business online payment collection, calendar grid view, custom domains, and deeper French localization remain separate work items.
+Staff profiles, individual weekly availability, a seven-day booking calendar, staff assignment with overlap checks, and customer booking-history retrieval are implemented on the phase-2 branch. Full customer sign-in/accounts across multiple businesses, Web Push delivery, per-business online payment collection, cursor-based directory pagination, custom domains, and deeper French localization remain separate work items. WhatsApp Cloud API is intentionally excluded from the roadmap.
 
 
 ## Security configuration
