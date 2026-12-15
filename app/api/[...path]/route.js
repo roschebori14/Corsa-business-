@@ -154,7 +154,7 @@ R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return 
 R('POST','public/:slug/visit',null,async({p,ip})=>{
   if(await limited('visit:'+ip+':'+String(p.slug).slice(0,60),12,3600000))return J({ok:true,limited:true});
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
-  const day=nowLocal().date,ref=db().ref('pageVisitDaily/'+b.id+'/'+day);
+  const day=nowLocal(b).date,ref=db().ref('pageVisitDaily/'+b.id+'/'+day);
   const result=await ref.transaction(v=>({count:(Number(v?.count)||0)+1,updatedAt:Date.now()}));
   if(!result.committed)return ERR('Could not record visit',503);
   const noticeRef=db().ref('pageVisitDailyNotices/'+b.id+'/'+day);
@@ -222,15 +222,16 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
 // ---------- owner
 const owner=(m,p,fn)=>R(m,p,'owner',async c=>{const biz=await get(`businesses/${c.user.bizId}`);if(!biz)return ERR('No business',404);if(biz.status!=='active'&&!(m==='GET'&&['stats','notifications','billing/history'].includes(p)))return ERR(biz.status==='pending'?'Your business is awaiting approval. Management actions are disabled until approval.':'This business account is suspended. Management actions are disabled.',403);return fn({...c,biz})});
 owner('GET','stats',async({biz})=>{
-  const bs=await list(`bookings/${biz.id}`),n=nowLocal(),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
+  const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
   const c=s=>bs.filter(b=>b.status===s).length;
   const rev=bs.filter(b=>['confirmed','completed'].includes(b.status)).reduce((a,b)=>a+(Number(b.price)||0),0);
   const pageVisitsToday=Number((await get(`pageVisitDaily/${biz.id}/${n.date}`))?.count||0);
   return J({pageVisitsToday,customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
 });
 owner('PUT','biz',async({biz,body,user})=>{
-  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai'];
+  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai','timezoneOffsetMin'];
   if('slotStep' in body&&![5,10,15,20,30,60].includes(Number(body.slotStep)))return ERR('Slot interval must be 5, 10, 15, 20, 30 or 60 minutes.');
+  if('timezoneOffsetMin' in body&&(!Number.isInteger(Number(body.timezoneOffsetMin))||Number(body.timezoneOffsetMin)<-720||Number(body.timezoneOffsetMin)>840))return ERR('Timezone offset must be between -720 and 840 minutes.');
   if('hours' in body){for(const [day,h] of Object.entries(body.hours||{})){if(!['mon','tue','wed','thu','fri','sat','sun'].includes(day)||(!h.closed&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.open||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.close||'')||h.open>=h.close)))return ERR('Check the opening and closing hours.');}}
   if('breaks' in body&&(!Array.isArray(body.breaks)||body.breaks.some(x=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.start||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.end||'')||x.start>=x.end)))return ERR('Check your break times.');
   if('closedDates' in body&&(!Array.isArray(body.closedDates)||body.closedDates.some(x=>!/^\d{4}-\d{2}-\d{2}$/.test(x)||Number.isNaN(Date.parse(x+'T00:00:00Z'))||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)))return ERR('Unavailable dates must use YYYY-MM-DD.');
@@ -393,8 +394,9 @@ const fapshiHook=async({body})=>{
 R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshiHook);
 R('GET','cron/reminders',null,async({req})=>{
   if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
-  const n=nowLocal(),tm=new Date(Date.now()+(Number(process.env.TZ_OFFSET_MIN||60)+1440)*60000).toISOString().slice(0,10); let sent=0;
+  let sent=0;
   for(const b of await list('businesses')){ if(!isActive(b))continue;
+    const local=nowLocal(b),tm=new Date(Date.parse(local.date+'T00:00:00Z')+DAY).toISOString().slice(0,10);
     for(const bk of await list(`bookings/${b.id}`)){ if(bk.date===tm&&bk.status==='confirmed'&&!bk.reminded&&bk.email){
       const delivery=await sendEmail(bk.email,`Reminder: ${b.name} tomorrow`,`${bk.serviceName} on ${bk.date} at ${bk.time}.`); if(delivery.ok){await upd(`bookings/${b.id}/${bk.id}`,{reminded:true,remindedAt:Date.now()});sent++;}else{console.error('Booking reminder not marked sent because email delivery failed:',bk.id,delivery.reason||delivery.status||'unknown');} }}}
   return J({sent});
