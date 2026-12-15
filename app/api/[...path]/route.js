@@ -187,7 +187,7 @@ R('POST','public/:slug/book',null,async({p,body,ip})=>{
   await set(`bookingAccess/${b.id}/${r.booking.id}`,{tokenHash,createdAt:Date.now(),expiresAt:Date.now()+180*DAY});
   const manageUrl=`${(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'')}/booking/manage?slug=${encodeURIComponent(b.slug)}&id=${encodeURIComponent(r.booking.id)}&token=${accessToken}`;
   if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}\nManage, reschedule or cancel: ${manageUrl}`);
-  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),id:r.booking.id,status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName},manageUrl,accessToken});
+  return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),id:r.booking.id,status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName},manageUrl});
 });
 const customerBooking=async(bizId,id,token)=>{
   if(!isValidBookingId(id)||typeof token!=='string')return null;
