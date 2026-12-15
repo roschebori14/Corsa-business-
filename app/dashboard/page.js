@@ -2,6 +2,7 @@
 import {useState,useEffect,useCallback} from 'react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
+import PushSetup from '@/components/PushSetup';
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
 const TABS=[['Overview','grid'],['Bookings','calendar'],['Staff & Calendar','users'],['Services','layers'],['Customers','users'],['Messages','message'],['AI Assistant','spark'],['Profile & Hours','settings'],['Notifications','bell'],['Billing','wallet']];
 function Glyph({name}){const paths={grid:'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',calendar:'M7 2v4 M17 2v4 M3 9h18 M5 4h14a2 2 0 0 1 2 2v13H3V6a2 2 0 0 1 2-2z',layers:'m12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',users:'M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 8v6 M23 11h-6',message:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3h.5a8.5 8.5 0 0 1 8 8v.5z',spark:'m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z M19 14l1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14z',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.8 3.1-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1h-3.6l-.1-.2a1.7 1.7 0 0 0-1.5-1 1.7 1.7 0 0 0-1.5 1l-.1.2H5.4l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2.1-1.8-3.1.1-.1a1.7 1.7 0 0 0 .3-1.9l-.1-.2v-3.6l.2-.1a1.7 1.7 0 0 0 1-1.5 1.7 1.7 0 0 0-1-1.5l-.2-.1 1.8-3.1.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h3.6l.1.2a1.7 1.7 0 0 0 1.5 1 1.7 1.7 0 0 0 1.5-1l.1-.2h3.6l.1.2a1.7 1.7 0 0 0 1.5 1l.2-.1 1.8 3.1-.1.1a1.7 1.7 0 0 0-.3 1.9l.1.2v3.6z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',wallet:'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v13H3z M3 8h18 M16 14h2'};return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]||paths.grid}/></svg>}
@@ -44,7 +45,7 @@ export default function Dash(){
         {tab==='Messages'&&<Messages/>}
         {tab==='AI Assistant'&&<AI biz={biz} reload={load} on={d.integrations.ai}/>}
         {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={d.integrations.cloudinary}/>}
-        {tab==='Notifications'&&<Notifs/>}
+        {tab==='Notifications'&&<><PushSetup/><Notifs/></>}
         {tab==='Billing'&&<Billing b={billing} on={d.integrations.fapshi} reload={load}/>}</>}
       </div>
     </main>
