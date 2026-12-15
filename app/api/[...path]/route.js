@@ -64,7 +64,7 @@ R('POST','auth/logout',null,async()=>{logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
   if(!user)return J({user:null});
   const biz=user.bizId?await get(`businesses/${user.bizId}`):null;
-  return J({user:{email:user.email,role:user.role},biz,billing:biz?{active:isActive(biz),trialEndsAt:biz.trialEndsAt,paidUntil:biz.paidUntil||0,price:Number((await get('platformSettings'))?.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000),instructions:process.env.PAYMENT_INSTRUCTIONS||''}:null,
+  return J({user:{email:user.email,role:user.role,createdAt:user.createdAt||0},biz,billing:biz?{active:isActive(biz),trialEndsAt:biz.trialEndsAt,paidUntil:biz.paidUntil||0,price:Number((await get('platformSettings'))?.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000),instructions:process.env.PAYMENT_INSTRUCTIONS||''}:null,
     integrations:{fapshi:fapshiReady(),ai:!!process.env.GEMINI_API_KEY,cloudinary:!!process.env.CLOUDINARY_CLOUD_NAME,email:!!process.env.RESEND_API_KEY}});
 });
 
@@ -221,6 +221,14 @@ sup('POST','super/users/:id',async({p,body,user})=>{
  if(body.resetOwnerAccess===true&&target.bizId){const b=await get('businesses/'+target.bizId);if(b)await upd('businesses/'+target.bizId,{status:'suspended'});}
  await upd('users/'+p.id,patch);if(patch.status==='suspended'&&target.bizId){const b=await get('businesses/'+target.bizId);if(b&&b.status!=='suspended')await upd('businesses/'+target.bizId,{status:'suspended'});}await audit(user,'user_update',p.id+' '+JSON.stringify(patch));return J({ok:true});
 });
+sup('DELETE','super/users/:id',async({p,body,user})=>{
+ const target=await get('users/'+p.id);if(!target)return ERR('User not found',404);
+ if(target.role==='super')return ERR('Super Admin accounts cannot be deleted here.',403);
+ if(body.confirmation!=='DELETE')return ERR('Type DELETE to confirm permanent account deletion.');
+ if(target.bizId){const b=await get('businesses/'+target.bizId);if(b&&b.status!=='suspended')await upd('businesses/'+target.bizId,{status:'suspended'});}
+ await del('users/'+p.id);if(target.email)await del('userByEmail/'+emailKey(target.email));
+ await audit(user,'user_permanently_deleted',p.id+' '+target.email);return J({ok:true});
+});
 sup('GET','super/bookings',async()=>{
  const tree=(await get('bookings'))||{},businesses=await list('businesses'),rows=[];
  for(const [bizId,items] of Object.entries(tree))for(const [id,b] of Object.entries(items||{})){const biz=businesses.find(x=>x.id===bizId);rows.push({...b,id:b.id||id,bizId,businessName:biz?.name||'Unknown business'});}
@@ -248,6 +256,7 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
  const uid=b.ownerId;
  for(const path of ['services','bookings','customers','conversations','notifications','locks','messages'])await del(path+'/'+p.id);
+ const payments=await list('payments');for(const payment of payments)if(payment.bizId===p.id&&payment.transId)await del('payments/'+payment.transId);
  await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);
  if(uid){const ownerUser=await get('users/'+uid);if(ownerUser){await del('users/'+uid);if(ownerUser.email)await del('userByEmail/'+emailKey(ownerUser.email));}}
  await audit(user,'business_permanently_deleted',p.id+' '+b.name);return J({ok:true});
