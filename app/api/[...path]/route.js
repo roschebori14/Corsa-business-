@@ -20,7 +20,7 @@ const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','
 const audit=(u,action,detail)=>set(`audit/${newId()}`,{at:Date.now(),by:u?.email||'anon',action,detail:detail||''});
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',
-  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false)});
+  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
 const routes=[];
@@ -87,6 +87,14 @@ R('GET','public/directory',null,async({q})=>{
 
 // ---------- public (customer)
 R('GET','public/:slug',null,async({p})=>{const b=await bizBySlug(p.slug);return b&&b.status==='active'?J({...await publicBiz(b),verified:b.verified===true}):ERR('Business not available',404)});
+R('POST','public/:slug/reviews',null,async({p,body,ip})=>{
+ if(limited('review'+ip,3,3600000))return ERR('Too many reviews from this connection. Try again later.',429);
+ const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
+ const name=String(body.name||'').trim().slice(0,80),comment=String(body.comment||'').trim().slice(0,1200),rating=Number(body.rating);
+ if(!name||comment.length<10||!Number.isInteger(rating)||rating<1||rating>5)return ERR('Enter your name, a rating and a review of at least 10 characters.');
+ const id=newId();await set('reviews/'+b.id+'/'+id,{id,bizId:b.id,businessName:b.name,name,rating,comment,status:'pending',createdAt:Date.now()});
+ return J({ok:true,pending:true});
+});
 R('GET','public/:slug/slots',null,async({p,q})=>{
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active'||!isActive(b))return J({slots:[]});
   const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s?await slots(b,s,q.get('date')):[]});
@@ -239,6 +247,18 @@ sup('POST','super/bookings/:id/status',async({p,body,user})=>{
  if(!found)return ERR('Booking not found',404);if(!['confirmed','cancelled','rejected','completed','pending'].includes(body.status))return ERR('Invalid booking status');
  await upd('bookings/'+bizId+'/'+p.id,{status:body.status,adminUpdatedAt:Date.now()});if(['cancelled','rejected','completed'].includes(body.status))await del('locks/'+bizId+'/'+found.date+'/'+p.id);
  await audit(user,'admin_booking_status',p.id+' -> '+body.status);return J({ok:true});
+});
+sup('GET','super/reviews',async()=>{
+ const businesses=await list('businesses'),rows=[];
+ for(const b of businesses)for(const r of await list('reviews/'+b.id))rows.push({...r,businessName:b.name||'Unknown business'});
+ return J(rows.sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,2000));
+});
+sup('POST','super/reviews/:id/status',async({p,body,user})=>{
+ const bizId=String(body.bizId||'');if(!bizId)return ERR('Business ID required.');
+ const r=await get('reviews/'+bizId+'/'+p.id);if(!r)return ERR('Review not found',404);
+ if(!['approved','rejected','pending'].includes(body.status))return ERR('Invalid review status.');
+ await upd('reviews/'+bizId+'/'+p.id,{status:body.status,moderatedAt:Date.now(),moderatedBy:user.email});
+ await audit(user,'review_moderated',p.id+' -> '+body.status);return J({ok:true});
 });
 sup('GET','super/payments',async()=>J((await list('payments')).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,1000).map(p=>({...p,businessName:undefined}))));
 sup('GET','super/settings',async()=>J((await get('platformSettings'))||{maintenance:false,publicRegistration:true,defaultTrialDays:Number(process.env.TRIAL_DAYS||7),monthlyPriceXaf:Number(process.env.PLAN_PRICE_XAF||5000),supportEmail:process.env.SUPPORT_EMAIL||''}));
