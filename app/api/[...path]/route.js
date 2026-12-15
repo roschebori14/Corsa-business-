@@ -288,6 +288,7 @@ async function handle(req,{params},method){
     const user=await me();
     if(r.auth==='owner'&&(!user||user.role!=='owner'||!user.bizId))return ERR('Unauthorized',401);
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
+    const platformSettings=(await get('platformSettings'))||{};if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
     try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);return ERR('Server error',500)}
   }
   return ERR('Not found',404);
