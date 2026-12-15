@@ -217,10 +217,13 @@ R('GET','public/directory',null,async({q})=>{
   for(const id of candidateIds){const b=await get('directory/'+id);if(b&&(!categoryKey||b.categoryKey===categoryKey)&&queryTokens.every(t=>(b.searchTokens||[]).includes(t))&&locationTokens.every(t=>(b.locationTokens||[]).includes(t)))businesses.push(b);}
   businesses.sort((a,b)=>(Number(b.verified)-Number(a.verified))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id)));
   const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
-  const after=cursor&&parts.length===2&&/^\\d+$/.test(parts[0])?Number(parts[0]):null;
-  const remaining=after===null?businesses:businesses.filter(b=>(Number(b.createdAt)||0)<after||((Number(b.createdAt)||0)===after&&String(b.id)<parts[1]));
+  const validCursor=parts.length===3&&/^[01]$/.test(parts[0])&&/^\\d+$/.test(parts[1])&&/^[\\w-]{1,60}$/.test(parts[2]);
+  const remaining=!validCursor?businesses:businesses.filter(b=>{
+    const v=Number(b.verified===true),created=Number(b.createdAt)||0,cv=Number(parts[0]),cc=Number(parts[1]);
+    return v<cv||(v===cv&&(created<cc||(created===cc&&String(b.id)<parts[2])));
+  });
   const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
-  return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(last.createdAt)+'~'+last.id:null});
+  return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(Number(last.verified===true))+'~'+String(last.createdAt)+'~'+last.id:null});
 });
 
 // ---------- public (customer)
