@@ -21,19 +21,19 @@ Next.js 16 + Firebase Realtime Database (server-side via firebase-admin) + Cloud
 
 ## Fapshi billing
 Business clicks Pay -> /api/billing/checkout creates a Fapshi payment link (amount = price x months) -> after payment Fapshi redirects to /dashboard?paid=1 and/or calls the webhook `APP_URL/api/fapshi/webhook` (set it in your Fapshi dashboard). The server never trusts the webhook body: it re-reads the status from Fapshi and extends `paidUntil` exactly once. Super admin '+1 month paid' stays as a manual fallback.
-Each business's own customer payment info is a text block on its public page (customers pay the business directly, manually).
+Businesses can optionally connect their own Fapshi payment credentials for customer booking payments. Credentials are encrypted at rest; the server rechecks transaction status and applies successful payments idempotently.
 
 ## Staff scheduling\n- Owners can create, edit, deactivate and remove staff profiles. Each staff member has weekly working hours.\n- The owner dashboard includes a seven-day booking calendar and staff assignment controls. Assignments are rejected when the staff member is inactive, outside their working hours, or already has an overlapping pending/confirmed booking.\n- Staff records and assignments are scoped to the owning business.\n\n## Customer booking management
 - After booking, customers receive a private, high-entropy management link. Its token is stored only as a SHA-256 hash and expires after 180 days.
 - The link allows customers to view, cancel, or reschedule pending/confirmed bookings. Rescheduling rechecks availability and uses the same atomic slot-locking mechanism as new bookings.
-- Customers should keep the management link private. It grants access to that booking only; it is not a full customer login/account system.
+- Customers should keep the management link private. It grants access to that booking only. Separate customer accounts use verified email sign-in and can retrieve matching booking history across businesses; phone-only matching is excluded until phone ownership can be verified.
 
 ## Product implementation status
 - Staff profiles, individual weekly availability, a seven-day booking calendar, assignment validation (working hours and overlap checks), and customer booking-history retrieval are implemented.
 - Public directory browsing now uses Firebase keyset pagination for the unfiltered directory. Search/category/location filters still use a filtered index scan and should be upgraded separately for very large directories.
 - Business owners can choose a short, readable public URL based on their business name at `/b/<business-name>`. Previous slugs remain reserved and old links redirect to the current canonical URL.
 - New business slugs are limited to 28 characters. Existing businesses can change their URL from the dashboard profile settings.
-- The customer booking management link remains booking-scoped. Full customer sign-in/accounts across businesses are not implemented yet.
+- The customer booking management link remains booking-scoped; the separate customer account system provides verified-email cross-business history.
 - Customer accounts now use separate signed sessions and verified email addresses; customers can view matching booking history across businesses. Phone-only matching is intentionally excluded until phone ownership can be verified.
 - Filtered directory search uses normalized token indexes for business, category and location terms, with stable cursor pagination.
 - Browser Web Push uses VAPID subscriptions and an existing service worker; delivery is automatic for stored business notifications when VAPID keys are configured.
