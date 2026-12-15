@@ -35,16 +35,16 @@ function Book({b,slug}){
 }
 function Chat({slug,name}){
   const {t}=useLang();
-  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[t,setT]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),token=useRef(null),end=useRef();
+  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),token=useRef(null),end=useRef();
   useEffect(()=>{cid.current=localStorage.getItem('chat_'+slug);token.current=localStorage.getItem('chat_token_'+slug)},[slug]);
   useEffect(()=>{if(!open)return;const g=()=>cid.current&&token.current&&api(`public/${slug}/chat?conv=${encodeURIComponent(cid.current)}&token=${encodeURIComponent(token.current)}`).then(r=>setMs(r.messages)).catch(()=>{});g();const i=setInterval(g,4000);return()=>clearInterval(i)},[open,slug]);
   useEffect(()=>{end.current?.scrollIntoView()},[ms]);
-  async function send(){if(!t.trim()||busy)return;const m=t;setT('');setBusy(true);setMs(x=>[...x,{from:'customer',text:m}]);
+  async function send(){if(!draft.trim()||busy)return;const m=draft;setDraft('');setBusy(true);setMs(x=>[...x,{from:'customer',text:m}]);
     try{const r=await api(`public/${slug}/chat`,'POST',{message:m,convId:cid.current,token:token.current});cid.current=r.convId;token.current=r.convToken;localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken);
       const h=await api(`public/${slug}/chat?conv=${encodeURIComponent(r.convId)}&token=${encodeURIComponent(r.convToken)}`);setMs(h.messages)}catch(e){if(String(e.message).includes('Conversation access expired')){localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug);cid.current=null;token.current=null;try{const r=await api(`public/${slug}/chat`,'POST',{message:m});cid.current=r.convId;token.current=r.convToken;localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken);const h=await api(`public/${slug}/chat?conv=${encodeURIComponent(r.convId)}&token=${encodeURIComponent(r.convToken)}`);setMs(h.messages)}catch(x){setMs(x=>[...x,{from:'ai',text:e.message}])}}else setMs(x=>[...x,{from:'ai',text:e.message}])}setBusy(false)}
   return <div style={{position:'fixed',right:14,bottom:14,width:open?'min(360px,calc(100vw - 28px))':'auto',zIndex:9}}>
     {open?<div className="card" style={{boxShadow:'0 8px 30px #0003'}}><div className="row" style={{justifyContent:'space-between'}}><b>💬 {name}</b><button className="btn s g" onClick={()=>setOpen(false)}>×</button></div>
       <div className="chat">{!ms.length&&<p className="mut">{t('Hi! Ask me about services, prices or book an appointment.')}</p>}{ms.map((m,i)=><div key={i} className={'m '+m.from}>{m.text}</div>)}<div ref={end}/></div>
-      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={t} onChange={e=>setT(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={t('Type a message…')}/><button className="btn" onClick={send}>{busy?'…':t('Send')}</button></div></div>
+      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={t('Type a message…')}/><button className="btn" onClick={send}>{busy?'…':t('Send')}</button></div></div>
     :<button className="btn" style={{borderRadius:99,padding:'12px 18px'}} onClick={()=>setOpen(true)}>💬 {t('Chat with us')}</button>}</div>;
 }
