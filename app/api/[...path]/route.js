@@ -25,6 +25,12 @@ const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover
 
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
+R('POST','upload-sign-public',null,async({body,ip})=>{
+  if(limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
+  const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env;if(!c||!k||!s)return ERR('Logo upload is temporarily unavailable.',501);
+  const folder='corsa/business-logos',ts=Math.floor(Date.now()/1000),sig=crypto.createHash('sha1').update(`folder=${folder}&timestamp=${ts}${s}`).digest('hex');return J({cloud:c,key:k,ts,folder,sig});
+});
+
 
 // ---------- auth
 R('POST','auth/register',null,async({body,ip})=>{
