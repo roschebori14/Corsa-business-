@@ -345,6 +345,7 @@ owner('POST','upload-sign',async({biz,ip})=>{
 });
 
 // ---------- staff and team scheduling
+const dayOf=date=>['sun','mon','tue','wed','thu','fri','sat'][new Date(date+'T00:00:00Z').getUTCDay()];
 const validClock=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const validWeekly=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([day,h])=>['mon','tue','wed','thu','fri','sat','sun'].includes(day)&&h&&typeof h==='object'&&(h.closed===true||(validClock(h.open)&&validClock(h.close)&&h.open<h.close)));
 owner('GET','staff',async({biz})=>J((await list('staff/'+biz.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||''))));

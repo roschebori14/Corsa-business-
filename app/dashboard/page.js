@@ -128,11 +128,16 @@ function Services(){
 }
 function Customers(){
   const {t}=useLang();
-  const [l,setL]=useState([]),[q,setQ]=useState('');const load=()=>api('customers').then(setL);useEffect(()=>{load()},[]);
+  const [l,setL]=useState([]),[q,setQ]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
+  const load=()=>api('customers').then(setL);useEffect(()=>{load()},[]);
   const shown=l.filter(c=>(c.name+c.phone+(c.email||'')).toLowerCase().includes(q.toLowerCase()));
-  return <div className="card"><h3>{t('Customers')}</h3><input placeholder={t('Search…')} value={q} onChange={e=>setQ(e.target.value)}/>
-    <table><tbody>{shown.map(c=><tr key={c.key}><td><b>{c.name}</b><br/><span className="mut">{c.phone} {c.email}</span></td><td>{c.bookings} bookings</td>
-    <td><input defaultValue={c.notes} placeholder={t('Notes')} onBlur={e=>api('customers/'+c.key,'PUT',{notes:e.target.value,status:c.status})}/></td></tr>)}</tbody></table>{!shown.length&&<p className="mut">No customers yet.</p>}</div>;
+  async function openHistory(c){setSelected(c);setHistory([]);setHistoryError('');setHistoryBusy(true);try{const r=await api('customers/'+encodeURIComponent(c.key)+'/bookings');setHistory(r.bookings||[])}catch(e){setHistoryError(e.message)}finally{setHistoryBusy(false)}}
+  return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))'}}>
+    <section className="card"><h3>{t('Customers')}</h3><input placeholder={t('Search…')} value={q} onChange={e=>setQ(e.target.value)}/>
+    <div style={{overflowX:'auto'}}><table><tbody>{shown.map(c=><tr key={c.key}><td><b>{c.name}</b><br/><span className="mut">{c.phone} {c.email}</span></td><td>{c.bookings} bookings</td>
+    <td><input aria-label={'Notes for '+c.name} defaultValue={c.notes} placeholder={t('Notes')} onBlur={e=>api('customers/'+c.key,'PUT',{notes:e.target.value,status:c.status})}/><button className="btn s g" onClick={()=>openHistory(c)}>{t('Booking history')}</button></td></tr>)}</tbody></table></div>{!shown.length&&<p className="mut">No customers yet.</p>}</section>
+    {selected&&<section className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{selected.name}</h3><button className="btn s g" onClick={()=>setSelected(null)}>{t('Close')}</button></div><p className="mut">{selected.phone} · {selected.email||''}</p><h4>{t('Booking history')}</h4>{historyBusy?<p>{t('Loading…')}</p>:historyError?<p className="err">{historyError}</p>:history.length?<div style={{overflowX:'auto'}}><table><thead><tr><th>{t('Date')}</th><th>{t('Service')}</th><th>{t('Status')}</th><th>{t('Amount')}</th></tr></thead><tbody>{history.map(b=><tr key={b.id}><td>{b.date}<br/>{b.time}</td><td>{b.serviceName}</td><td>{b.status}</td><td>{xaf(b.price)}</td></tr>)}</tbody></table></div>:<p className="mut">{t('No booking history found.')}</p>}</section>}
+  </div>;
 }
 function Messages(){
   const {t}=useLang();
