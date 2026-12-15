@@ -199,7 +199,7 @@ R('GET','public/:slug/booking/:id',null,async({p,q})=>{
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
   const booking=await customerBooking(b.id,p.id,q.get('token'));
   if(!booking)return ERR('Booking access link is invalid or expired.',403);
-  return J({booking:{id:booking.id,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName}});
+  return J({booking:{id:booking.id,serviceId:booking.serviceId,serviceName:booking.serviceName,date:booking.date,time:booking.time,status:booking.status,customerName:booking.customerName}});
 });
 R('POST','public/:slug/booking/:id/cancel',null,async({p,body,ip})=>{
   if(await limited('customer-cancel:'+ip,8,3600000))return ERR('Too many requests.',429);
