@@ -131,7 +131,7 @@ R('POST','auth/change-password',null,async({body,user,ip})=>{
   await upd('users/'+user.id,{passHash:await bcrypt.hash(next,12),passwordChangedAt:Date.now()});
   await audit(fresh,'password_changed');return J({ok:true});
 });
-R('POST','auth/logout',null,async()=>{logout();return J({ok:true})});
+R('POST','auth/logout',null,async()=>{await logout();return J({ok:true})});
 R('GET','me',null,async({user})=>{
   if(!user)return J({user:null});
   const biz=user.bizId?await get(`businesses/${user.bizId}`):null;
