@@ -9,6 +9,7 @@ import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
 import {initiate,fapshiReady} from '@/lib/fapshi';
 import {applyPayment} from '@/lib/billing';
+import {hashAccessToken,isValidBookingId,verifyAccessToken} from '@/lib/customer-access.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
@@ -182,18 +183,17 @@ R('POST','public/:slug/book',null,async({p,body,ip})=>{
   if(await limited('book'+ip,10))return ERR('Too many requests',429);
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active')return ERR('Business is not approved for public bookings',404);
   const r=await createBooking(b,{...body,source:'web'}); if(!r.ok)return ERR(r.error,409);
-  const accessToken=crypto.randomBytes(32).toString('hex'),tokenHash=crypto.createHash('sha256').update(accessToken).digest('hex');
+  const accessToken=crypto.randomBytes(32).toString('hex'),tokenHash=hashAccessToken(accessToken);
   await set(`bookingAccess/${b.id}/${r.booking.id}`,{tokenHash,createdAt:Date.now(),expiresAt:Date.now()+180*DAY});
   const manageUrl=`${(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'')}/booking/manage?slug=${encodeURIComponent(b.slug)}&id=${encodeURIComponent(r.booking.id)}&token=${accessToken}`;
   if(r.booking.email)await sendEmail(r.booking.email,`Booking ${r.booking.status} - ${b.name}`,`${r.booking.serviceName} on ${r.booking.date} at ${r.booking.time}. Reference ${r.booking.id.slice(-6).toUpperCase()}\nManage, reschedule or cancel: ${manageUrl}`);
   return J({ok:true,booking:{ref:r.booking.id.slice(-6).toUpperCase(),id:r.booking.id,status:r.booking.status,date:r.booking.date,time:r.booking.time,serviceName:r.booking.serviceName},manageUrl,accessToken});
 });
 const customerBooking=async(bizId,id,token)=>{
-  if(!/^[\\w-]{1,60}$/.test(String(id||''))||!/^[a-f0-9]{64}$/.test(String(token||'')))return null;
+  if(!isValidBookingId(id)||typeof token!=='string')return null;
   const record=await get(`bookingAccess/${bizId}/${id}`);
   if(!record||record.expiresAt<Date.now())return null;
-  const hash=crypto.createHash('sha256').update(token).digest('hex');
-  return hash===record.tokenHash?await get(`bookings/${bizId}/${id}`):null;
+  return verifyAccessToken(token,record.tokenHash)?await get(`bookings/${bizId}/${id}`):null;
 };
 R('GET','public/:slug/booking/:id',null,async({p,q})=>{
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
