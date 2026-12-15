@@ -16,7 +16,7 @@ const J=(d,s=200)=>NextResponse.json(d,{status:s});
 const ERR=(m,s=400)=>J({error:m},s);
 const DAY=86400000;
 const emailKey=e=>e.toLowerCase().replace(/[.#$\[\]\/]/g,'_');
-const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'business';
+const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,28)||'business';
 async function issueEmailToken(uid,type,ttl=86400000){
   const token=crypto.randomBytes(32).toString('hex'),hash=crypto.createHash('sha256').update(token).digest('hex');
   await set('emailActionTokens/'+hash,{uid,type,createdAt:Date.now(),expiresAt:Date.now()+ttl,usedAt:0});
@@ -276,6 +276,19 @@ owner('PUT','biz',async({biz,body,user})=>{
   if(patch.ai){const a=patch.ai;patch.ai={enabled:a.enabled!==false,name:String(a.name||'Assistant').slice(0,40),style:String(a.style||'').slice(0,500),language:String(a.language||'').slice(0,40),info:String(a.info||'').slice(0,6000),rules:String(a.rules||'').slice(0,3000),questions:String(a.questions||'').slice(0,500),faqs:(a.faqs||[]).slice(0,60).map(f=>({q:String(f.q||'').slice(0,300),a:String(f.a||'').slice(0,1500),keywords:String(f.keywords||'').slice(0,300)}))}}
   await upd(`businesses/${biz.id}`,patch);await syncDirectory({...biz,...patch}); await audit(user,'biz_update',biz.id); return J({ok:true});
 });
+owner('PUT','business-url',async({biz,body,user})=>{
+  const raw=String(body.slug||'').trim();
+  const slug=slugify(raw);
+  if(raw.length>80||slug.length<3||slug==='business')return ERR('Choose a public URL name with at least 3 letters or numbers.');
+  const occupied=await get('slugs/'+slug);
+  if(occupied&&occupied!==biz.id)return ERR('That public URL is already in use. Try a more distinctive name.',409);
+  if(slug===biz.slug)return J({ok:true,slug,url:(process.env.APP_URL||'https://corsa-business.vercel.app')+'/b/'+slug});
+  await set('slugs/'+slug,biz.id);
+  await upd('businesses/'+biz.id,{slug,slugUpdatedAt:Date.now()});
+  await syncDirectory({...biz,slug});
+  await audit(user,'business_public_url_changed',biz.slug+' -> '+slug);
+  return J({ok:true,slug,url:(process.env.APP_URL||'https://corsa-business.vercel.app')+'/b/'+slug});
+});
 owner('GET','services',async({biz})=>J(await list(`services/${biz.id}`)));
 owner('POST','services',async({biz,body})=>{
   const name=String(body.name||'').trim(),price=Number(body.price),duration=Number(body.duration),description=String(body.description||'').trim();
@@ -318,7 +331,7 @@ owner('POST','upload-sign',async({biz,ip})=>{
 });
 
 // ---------- staff and team scheduling
-const validClock=v=>typeof v==='string'&&/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v);
+const validClock=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const validWeekly=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([day,h])=>['mon','tue','wed','thu','fri','sat','sun'].includes(day)&&h&&typeof h==='object'&&(h.closed===true||(validClock(h.open)&&validClock(h.close)&&h.open<h.close)));
 owner('GET','staff',async({biz})=>J((await list('staff/'+biz.id)).sort((a,b)=>(a.name||'').localeCompare(b.name||''))));
 owner('POST','staff',async({biz,body,user})=>{
@@ -348,7 +361,7 @@ owner('DELETE','staff/:id',async({biz,p,user})=>{
 });
 owner('GET','calendar',async({biz,q})=>{
   const date=String(q.get('date')||nowLocal(biz).date),range=Math.max(1,Math.min(31,Number(q.get('days')||7)));
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return ERR('Use a valid start date (YYYY-MM-DD).');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return ERR('Use a valid start date (YYYY-MM-DD).');
   const start=Date.parse(date+'T00:00:00Z');if(!Number.isFinite(start))return ERR('Invalid date.');
   const end=new Date(start+range*DAY).toISOString().slice(0,10);
   const staff=await list('staff/'+biz.id),rows=await list('bookings/'+biz.id);
@@ -372,7 +385,7 @@ owner('POST','bookings/:id/assign',async({biz,p,body,user})=>{
 });
 owner('GET','customers/:key/bookings',async({biz,p})=>{
   const customer=await get('customers/'+biz.id+'/'+p.key);if(!customer)return ERR('Customer not found.',404);
-  const rows=(await list('bookings/'+biz.id)).filter(b=>String(b.phone||'').replace(/\\D/g,'')===String(customer.phone||'').replace(/\\D/g,''));
+  const rows=(await list('bookings/'+biz.id)).filter(b=>String(b.phone||'').replace(/\D/g,'')===String(customer.phone||'').replace(/\D/g,''));
   return J({customer,bookings:rows.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,100)});
 });
 
