@@ -14,6 +14,7 @@ import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
 import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
+import {reportError} from '@/lib/monitoring.js';
 
 export const dynamic='force-dynamic';
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
@@ -638,7 +639,7 @@ async function handle(req,context,method){
       if(!origin&&user&&(r.auth==='owner'||r.auth==='super'))return ERR('Origin header required',403);
     }
     const platformSettings=(await get('platformSettings'))||{};if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
-    try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);return ERR('Server error',500)}
+    try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);void reportError(e,{route:seg.join('/'),method}).catch(()=>{});return ERR('Server error',500)}
   }
   return ERR('Not found',404);
 }
