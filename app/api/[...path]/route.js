@@ -67,22 +67,6 @@ const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover
 const routes=[];
 const R=(m,p,auth,fn)=>routes.push({m,p:p.split('/'),auth,fn});
 R('GET','push/vapid-public',null,async()=>J({configured:webPushReady(),publicKey:webPushPublicKey()||null}));
-owner('GET','push/status',async({biz})=>{
-  const rows=(await get('pushSubscriptions/'+biz.id))||{};
-  return J({configured:webPushReady(),subscriptions:Object.keys(rows).length});
-});
-owner('POST','push/subscription',async({biz,body,user})=>{
-  if(!webPushReady())return ERR('Web Push is not configured by CORSA yet.',501);
-  const sub=body.subscription,endpoint=String(sub?.endpoint||'');
-  if(!endpoint.startsWith('https://')||!sub?.keys?.p256dh||!sub?.keys?.auth||String(sub.keys.p256dh).length>200||String(sub.keys.auth).length>100)return ERR('Invalid browser push subscription.');
-  const id=subscriptionId(endpoint);
-  await set('pushSubscriptions/'+biz.id+'/'+id,{endpoint,keys:{p256dh:sub.keys.p256dh,auth:sub.keys.auth},userId:user.id,createdAt:Date.now()});
-  await audit(user,'push_subscription_created',id);return J({ok:true});
-});
-owner('DELETE','push/subscription',async({biz,body,user})=>{
-  const endpoint=String(body.endpoint||'');if(!endpoint.startsWith('https://'))return ERR('Invalid push endpoint.');
-  const id=subscriptionId(endpoint);await del('pushSubscriptions/'+biz.id+'/'+id);await audit(user,'push_subscription_removed',id);return J({ok:true});
-});
 R('POST','upload-sign-public',null,async({ip})=>{
   if(await limited('uploadreg'+ip,8,600000))return ERR('Too many uploads. Try again later.',429);
   const {CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s,CLOUDINARY_UPLOAD_PRESET:p}=process.env;
@@ -358,6 +342,22 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
 
 // ---------- owner
 const owner=(m,p,fn)=>R(m,p,'owner',async c=>{const biz=await get(`businesses/${c.user.bizId}`);if(!biz)return ERR('No business',404);if(biz.status!=='active'&&!(m==='GET'&&['stats','notifications','billing/history'].includes(p)))return ERR(biz.status==='pending'?'Your business is awaiting approval. Management actions are disabled until approval.':'This business account is suspended. Management actions are disabled.',403);return fn({...c,biz})});
+owner('GET','push/status',async({biz})=>{
+  const rows=(await get('pushSubscriptions/'+biz.id))||{};
+  return J({configured:webPushReady(),subscriptions:Object.keys(rows).length});
+});
+owner('POST','push/subscription',async({biz,body,user})=>{
+  if(!webPushReady())return ERR('Web Push is not configured by CORSA yet.',501);
+  const sub=body.subscription,endpoint=String(sub?.endpoint||'');
+  if(!endpoint.startsWith('https://')||!sub?.keys?.p256dh||!sub?.keys?.auth||String(sub.keys.p256dh).length>200||String(sub.keys.auth).length>100)return ERR('Invalid browser push subscription.');
+  const id=subscriptionId(endpoint);
+  await set('pushSubscriptions/'+biz.id+'/'+id,{endpoint,keys:{p256dh:sub.keys.p256dh,auth:sub.keys.auth},userId:user.id,createdAt:Date.now()});
+  await audit(user,'push_subscription_created',id);return J({ok:true});
+});
+owner('DELETE','push/subscription',async({biz,body,user})=>{
+  const endpoint=String(body.endpoint||'');if(!endpoint.startsWith('https://'))return ERR('Invalid push endpoint.');
+  const id=subscriptionId(endpoint);await del('pushSubscriptions/'+biz.id+'/'+id);await audit(user,'push_subscription_removed',id);return J({ok:true});
+});
 owner('GET','stats',async({biz})=>{
   const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
   const c=s=>bs.filter(b=>b.status===s).length;
