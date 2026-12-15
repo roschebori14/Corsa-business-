@@ -31,9 +31,9 @@ function Book({b,slug}){
     {err&&<p className="err">{err}</p>}<p><button className="btn" disabled={!f.time||!f.name||!f.phone} onClick={go}>Confirm booking</button></p></div>;
 }
 function Chat({slug,name}){
-  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[t,setT]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),end=useRef();
-  useEffect(()=>{cid.current=localStorage.getItem('chat_'+slug)},[slug]);
-  useEffect(()=>{if(!open)return;const g=()=>cid.current&&api(`public/${slug}/chat?conv=${cid.current}`).then(r=>setMs(r.messages)).catch(()=>{});g();const i=setInterval(g,4000);return()=>clearInterval(i)},[open,slug]);
+  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[t,setT]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),token=useRef(null),end=useRef();
+  useEffect(()=>{cid.current=localStorage.getItem('chat_'+slug);token.current=localStorage.getItem('chat_token_'+slug)},[slug]);
+  useEffect(()=>{if(!open)return;const g=()=>cid.current&&token.current&&api(`public/${slug}/chat?conv=${encodeURIComponent(cid.current)}&token=${encodeURIComponent(token.current)}`).then(r=>setMs(r.messages)).catch(()=>{});g();const i=setInterval(g,4000);return()=>clearInterval(i)},[open,slug]);
   useEffect(()=>{end.current?.scrollIntoView()},[ms]);
   async function send(){if(!t.trim()||busy)return;const m=t;setT('');setBusy(true);setMs(x=>[...x,{from:'customer',text:m}]);
     try{const r=await api(`public/${slug}/chat`,'POST',{message:m,convId:cid.current});cid.current=r.convId;localStorage.setItem('chat_'+slug,r.convId);
