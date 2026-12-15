@@ -195,11 +195,14 @@ sup('GET','super/overview',async()=>{
 sup('GET','super/businesses',async()=>J((await list('businesses')).map(b=>({id:b.id,name:b.name,slug:b.slug,email:b.email,phone:b.phone,ownerName:b.ownerName,category:b.category,description:b.description,address:b.address,logo:b.logo,website:b.website,socials:b.socials,status:b.status,verified:b.verified===true,approvalRequestedAt:b.approvalRequestedAt,createdAt:b.createdAt,trialEndsAt:b.trialEndsAt,paidUntil:b.paidUntil||0,active:isActive(b)})).sort((a,b)=>b.createdAt-a.createdAt)));
 sup('POST','super/businesses/:id',async({p,body,user})=>{
   const b=await get(`businesses/${p.id}`); if(!b)return ERR('Not found',404); const patch={};
-  if(body.status&&['active','suspended','pending'].includes(body.status))patch.status=body.status;
+  if(body.status&&['active','suspended','pending'].includes(body.status)){
+    if(body.status==='active'&&b.ownerId){const ownerUser=await get('users/'+b.ownerId);if(ownerUser?.status==='suspended')return ERR('Reactivate the owner account before restoring this business.',409);}
+    patch.status=body.status;
+  }
   if(body.approve===true){patch.status='active';patch.verified=true;patch.verifiedAt=Date.now();patch.verifiedBy=user.email;}
   if(body.revokeVerification===true){patch.verified=false;patch.verifiedAt=null;patch.verifiedBy=null;}
-  if(body.addMonths)patch.paidUntil=Math.max(Date.now(),b.paidUntil||0)+Number(body.addMonths)*30*DAY;
-  if(body.addTrialDays)patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+Number(body.addTrialDays)*DAY;
+  if(body.addMonths!==undefined){const months=Number(body.addMonths);if(!Number.isInteger(months)||months<1||months>120)return ERR('Paid months must be between 1 and 120.');patch.paidUntil=Math.max(Date.now(),b.paidUntil||0)+months*30*DAY;}
+  if(body.addTrialDays!==undefined){const days=Number(body.addTrialDays);if(!Number.isInteger(days)||days<1||days>365)return ERR('Trial extension must be between 1 and 365 days.');patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+days*DAY;}
   for(const k of ['name','category','description','address','phone','email','ownerName'])if(typeof body[k]==='string'&&body[k].length<=(k==='description'?1500: k==='address'?240:160))patch[k]=body[k].trim();
   if(body.setPaidUntil!==undefined&&Number.isFinite(Number(body.setPaidUntil)))patch.paidUntil=Math.max(0,Number(body.setPaidUntil));
   await upd(`businesses/${p.id}`,patch); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
