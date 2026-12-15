@@ -45,6 +45,6 @@ function Chat({slug,name}){
   return <div style={{position:'fixed',right:14,bottom:14,width:open?'min(360px,calc(100vw - 28px))':'auto',zIndex:9}}>
     {open?<div className="card" style={{boxShadow:'0 8px 30px #0003'}}><div className="row" style={{justifyContent:'space-between'}}><b>💬 {name}</b><button className="btn s g" onClick={()=>setOpen(false)}>×</button></div>
       <div className="chat">{!ms.length&&<p className="mut">{t('Hi! Ask me about services, prices or book an appointment.')}</p>}{ms.map((m,i)=><div key={i} className={'m '+m.from}>{m.text}</div>)}<div ref={end}/></div>
-      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={t} onChange={e=>setT(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={t('Type a message…')}/><button className="btn" onClick={send}>{busy?'…':'{t('Send')}'}</button></div></div>
+      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={t} onChange={e=>setT(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={t('Type a message…')}/><button className="btn" onClick={send}>{busy?'…':t('Send')}</button></div></div>
     :<button className="btn" style={{borderRadius:99,padding:'12px 18px'}} onClick={()=>setOpen(true)}>💬 {t('Chat with us')}</button>}</div>;
 }
