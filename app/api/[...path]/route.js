@@ -20,6 +20,7 @@ import {matchesVerifiedCustomerEmail,validCustomerRegistration,normalizeCustomer
 import {reportError} from '@/lib/monitoring.js';
 
 export const dynamic='force-dynamic';
+export const maxDuration=30;
 const J=(d,s=200)=>NextResponse.json(d,{status:s});
 const ERR=(m,s=400)=>J({error:m},s);
 const DAY=86400000;
