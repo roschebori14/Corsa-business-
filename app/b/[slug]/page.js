@@ -1,8 +1,8 @@
-import {list} from '@/lib/fb';
+import {get,list} from '@/lib/fb';
 import {redirect} from 'next/navigation';
 import BizClient from './client';
 const base=()=>process.env.APP_URL||'https://corsa-business.vercel.app';
-async function findBusiness(slug){const all=await list('businesses');return all.find(x=>x.slug===slug&&x.status==='active')||null}
+async function findBusiness(slug){try{const id=await get('slugs/'+String(slug).toLowerCase());if(id){const b=await get('businesses/'+id);return b&&b.status==='active'?b:null}const all=await list('businesses');return all.find(x=>x.slug===slug&&x.status==='active')||null}catch{return null}}
 export async function generateMetadata({params}){
  try{const {slug}=await params;const b=await findBusiness(slug);if(!b)return {title:'Business not found',robots:{index:false,follow:false}};
   const title=b.name+' | '+(b.category||'Local business')+' on CORSA Business';

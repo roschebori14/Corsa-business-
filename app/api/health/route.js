@@ -1,0 +1,43 @@
+import {NextResponse} from 'next/server';
+import crypto from 'crypto';
+import {db,firebaseConfigReport} from '@/lib/fb';
+
+export const dynamic = 'force-dynamic';
+
+const hintFor = msg => {
+  if (/ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(msg)) return 'The database host cannot be reached. Copy FIREBASE_DATABASE_URL exactly from the Realtime Database page (the region may be europe-west1 or asia-southeast1, not firebaseio.com).';
+  if (/PEM|DECODER|private key|asn1|Failed to parse/i.test(msg)) return 'FIREBASE_PRIVATE_KEY is malformed. Paste the full key from the service-account JSON including BEGIN/END lines; \\n sequences are fine.';
+  if (/invalid_grant|UNAUTHENTICATED|credential|Permission denied|403|401/i.test(msg)) return 'Firebase rejected the service account. It may be revoked, belong to another project, or the Realtime Database may not be created. Generate a new key for this project.';
+  if (/timeout/i.test(msg)) return 'The database did not answer in time. The URL region is probably wrong, or Realtime Database has not been created for this project.';
+  if (/FIREBASE_|configuration/i.test(msg)) return msg;
+  return 'See dbError.';
+};
+
+export async function GET(req) {
+  const given = new URL(req.url).searchParams.get('secret') || '';
+  const expected = process.env.CRON_SECRET || '';
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  const detailed = expected.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+
+  let dbError = null;
+  try {
+    await Promise.race([
+      db().ref('healthcheck/ping').get(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout after 8s')), 8000))
+    ]);
+  } catch (e) { dbError = String(e?.message || e).slice(0, 400); }
+
+  const report = firebaseConfigReport();
+  const ok = !dbError;
+  const body = { ok, database: ok ? 'ok' : 'error' };
+  if (detailed) {
+    Object.assign(body, {
+      dbError, hint: ok ? null : (!report.privateKeyHasBeginHeader ? 'FIREBASE_PRIVATE_KEY is missing or malformed. Paste the whole private_key value from the service-account JSON (BEGIN/END lines included).' : !report.clientEmailMatchesProject ? 'FIREBASE_CLIENT_EMAIL does not belong to FIREBASE_PROJECT_ID. Use values from the same service-account JSON.' : !report.databaseURLLooksValid ? 'FIREBASE_DATABASE_URL is not a valid Realtime Database URL. Copy it from the Realtime Database page.' : hintFor(dbError || '')),
+      firebase: report,
+      env: Object.fromEntries(['JWT_SECRET', 'SUPER_ADMIN_EMAIL', 'SUPER_ADMIN_PASSWORD', 'APP_URL', 'GEMINI_API_KEY', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'FAPSHI_API_USER', 'FAPSHI_API_KEY', 'RESEND_API_KEY', 'EMAIL_FROM', 'CRON_SECRET'].map(k => [k, !!process.env[k]])),
+      jwtSecretLongEnough: (process.env.JWT_SECRET || '').length >= 32,
+      emailVerificationActive: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM)
+    });
+  }
+  return NextResponse.json(body, { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } });
+}

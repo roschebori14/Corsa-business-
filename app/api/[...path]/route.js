@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import {get,set,upd,del,list,newId,db} from '@/lib/fb';
 import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
-import {notify,sendEmail} from '@/lib/notify';
+import {notify,sendEmail,emailReady} from '@/lib/notify';
 import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
 import {initiate,fapshiReady,initiateWithCredentials,validFapshiBase} from '@/lib/fapshi';
@@ -92,10 +92,10 @@ R('POST','auth/register',null,async({body,ip})=>{
   const uid=newId(),bid=newId();
   const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
-  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:false,createdAt:Date.now()});
+  await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:!emailReady(),createdAt:Date.now()});
   await set(`userByEmail/${emailKey(email)}`,uid); await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
-  const delivery=await sendActionLink(email,uid,'verify');
-  return J({ok:true,pendingApproval:true,verificationRequired:true,emailSent:!!delivery.ok});
+  const delivery=emailReady()?await sendActionLink(email,uid,'verify'):{ok:false};
+  return J({ok:true,pendingApproval:true,verificationRequired:emailReady(),emailSent:!!delivery.ok});
 });
 R('POST','auth/login',null,async({body,ip})=>{
   if(await limited('login'+ip,10,600000))return ERR('Too many attempts, try later',429);
@@ -106,7 +106,7 @@ R('POST','auth/login',null,async({body,ip})=>{
   const u=uid&&await get(`users/${uid}`);
   if(!u||!(await bcrypt.compare(body.password||'',u.passHash))){await audit({email},'login_failed');return ERR('Invalid email or password',401)}
   if(u.status==='suspended')return ERR('Account suspended',403);
-  if(u.role==='owner'&&u.emailVerified===false)return ERR('Please verify your email before signing in. Request a new verification link if needed.',403);
+  if(u.role==='owner'&&u.emailVerified===false&&emailReady())return ERR('Please verify your email before signing in. Request a new verification link if needed.',403);
   await issue(u); await audit(u,'login'); return J({ok:true,role:u.role});
 });
 R('POST','auth/resend-verification',null,async({body,ip})=>{
@@ -162,7 +162,7 @@ R('POST','customer/register',null,async({body,ip})=>{
   const emailId=emailKey(email),id=newId();
   const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
   if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
-  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',emailVerified:false,createdAt:Date.now()};
+  const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',emailVerified:!emailReady(),createdAt:Date.now()};
   await set('customerUsers/'+id,row);
   const delivery=await sendActionLink(email,id,'customer-verify');await audit({email},'customer_registered',id);
   return J({ok:true,verificationRequired:true,emailSent:!!delivery.ok});
@@ -177,7 +177,7 @@ R('POST','customer/login',null,async({body,ip})=>{
   if(await limited('customer-login:'+ip,10,600000))return ERR('Too many attempts. Try again later.',429);
   const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
   if(!u||u.status==='suspended'||!(await bcrypt.compare(String(body.password||''),u.passHash||'')))return ERR('Invalid email or password.',401);
-  if(u.emailVerified!==true)return ERR('Please verify your email before signing in. Request a new verification link.',403);
+  if(u.emailVerified!==true&&emailReady())return ERR('Please verify your email before signing in. Request a new verification link.',403);
   await issueCustomer(u);await audit({email},'customer_login',id);
   return J({ok:true,customer:{id:u.id,name:u.name,email:u.email,phone:u.phone||''}});
 });
@@ -660,9 +660,23 @@ R('GET','cron/reminders',null,async({req})=>{
   return J({sent});
 });
 
-async function handle(req,context,method){
-  const {params}=await context;
-  const seg=params.path,q=new URL(req.url).searchParams,ip=(req.headers.get('x-forwarded-for')||'x').split(',')[0];
+let settingsCache={at:0,v:{}};
+async function cachedSettings(){
+  if(Date.now()-settingsCache.at<10000)return settingsCache.v;
+  try{settingsCache={at:Date.now(),v:(await get('platformSettings'))||{}}}catch(e){console.error('platformSettings unavailable',e?.message)}
+  return settingsCache.v;
+}
+function failure(e,route){
+  console.error('API error on',route,e);
+  const msg=String(e?.message||'');
+  if(e?.code==='DB_UNAVAILABLE'||e?.code==='FIREBASE_CONFIG'||/firebase|database|credential|private key|ENOTFOUND|ETIMEDOUT|PERMISSION_DENIED|UNAUTHENTICATED|DECODER/i.test(msg))
+    return ERR('The database is temporarily unreachable. Please try again shortly.',503);
+  return ERR('Server error',500);
+}
+async function handle(req,context,method){try{return await handleInner(req,context,method)}catch(e){return failure(e,'dispatch')}}
+async function handleInner(req,context,method){
+  const params=await context.params; // Next 15/16: route params are a Promise
+  const seg=params?.path||[],q=new URL(req.url).searchParams,ip=(req.headers.get('x-forwarded-for')||'x').split(',')[0];
   let body={}; if(method!=='GET'){try{body=await req.json()}catch{}}
   for(const r of routes){
     if(r.m!==method||r.p.length!==seg.length)continue; const p={};
@@ -674,12 +688,14 @@ async function handle(req,context,method){
     if(r.auth==='super'&&(!user||user.role!=='super'))return ERR('Forbidden',403);
     if(method!=='GET'&&!['fapshi/webhook','fapshi-webhook'].includes(seg.join('/'))){
       const origin=req.headers.get('origin');
-      const expected=process.env.APP_URL?new URL(process.env.APP_URL).origin:new URL(req.url).origin;
-      if(origin&&origin!==expected)return ERR('Cross-origin request blocked',403);
+      const host=(req.headers.get('x-forwarded-host')||req.headers.get('host')||new URL(req.url).host).split(',')[0].trim();
+      let originOk=!origin;
+      if(origin){try{const o=new URL(origin);originOk=o.host===host||(!!process.env.APP_URL&&o.origin===new URL(process.env.APP_URL).origin)}catch{originOk=false}}
+      if(!originOk)return ERR('Cross-origin request blocked',403);
       if(!origin&&user&&(r.auth==='owner'||r.auth==='super'))return ERR('Origin header required',403);
     }
-    const platformSettings=(await get('platformSettings'))||{};if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
-    try{return await r.fn({req,p,q,body,user,ip})}catch(e){console.error(e);void reportError(e,{route:seg.join('/'),method}).catch(()=>{});return ERR('Server error',500)}
+    const platformSettings=await cachedSettings();if(platformSettings.maintenance===true&&user?.role!=='super'&&!['me','auth/login','auth/logout'].includes(seg.join('/')))return ERR('Platform is temporarily under maintenance. Please try again shortly.',503);
+    try{return await r.fn({req,p,q,body,user,ip})}catch(e){void reportError(e,{route:seg.join('/'),method}).catch(()=>{});return failure(e,seg.join('/'))}
   }
   return ERR('Not found',404);
 }
