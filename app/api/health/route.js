@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import crypto from 'crypto';
-import {db,firebaseConfigReport} from '@/lib/fb';
+import {db,get,firebaseConfigReport} from '@/lib/fb';
+import {callGemini} from '@/lib/gemini.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,13 @@ export async function GET(req) {
       jwtSecretLongEnough: (process.env.JWT_SECRET || '').length >= 32,
       emailVerificationActive: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM)
     });
+  }
+  if (detailed && new URL(req.url).searchParams.get('ai') === '1') {
+    try {
+      const r = await callGemini({ system: 'Reply ONLY with JSON {"reply":"pong"}', contents: [{ role: 'user', parts: [{ text: 'ping' }] }], apiKey: process.env.GEMINI_API_KEY || '' });
+      body.ai = { ok: true, model: r.model, answer: String(r.text).slice(0, 80) };
+    } catch (e) { body.ai = { ok: false, status: e?.status || 0, error: String(e?.message || e).slice(0, 300) }; }
+    try { body.aiLastError = (await get('system/aiLastError')) || null; } catch {}
   }
   return NextResponse.json(body, { status: ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } });
 }
