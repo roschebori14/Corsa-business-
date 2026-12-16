@@ -1,5 +1,8 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {Download,CalendarClock,Ban} from 'lucide-react';
+import OwnerBrand from '@/components/OwnerBrand';
+import './manage.css';
 export default function ManageBooking(){
   const [params,setParams]=useState({slug:'',id:'',token:''});
   const {slug,id,token}=params;
@@ -24,21 +27,30 @@ export default function ManageBooking(){
     try{const r=await fetch('/api/public/'+encodeURIComponent(slug)+'/booking/'+encodeURIComponent(id)+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...body})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');await load();setMessage(action==='cancel'?'Your booking has been cancelled.':'Your booking has been rescheduled.');}
     catch(e){setMessage(e.message);}finally{setBusy(false);}
   };
-  return <main style={{maxWidth:680,margin:'48px auto',padding:20,fontFamily:'system-ui,sans-serif',color:'#172033'}}>
-    <a href="/" style={{color:'#245db5',fontWeight:700,textDecoration:'none'}}>CORSA Business</a>
-    <section style={{marginTop:24,padding:24,border:'1px solid #e2e8f0',borderRadius:18,background:'#fff',boxShadow:'0 12px 35px #0f172a0d'}}>
-      <h1 style={{marginTop:0}}>Manage your booking</h1>
-      {booking&&<><p><b>{booking.serviceName}</b></p><p>{booking.date} at {booking.time}</p><p>Status: <b>{booking.status}</b></p><p>Amount: <b>{Number(booking.price||0).toLocaleString()} XAF</b> · Payment: <b>{booking.paymentStatus==='paid'?'Paid':'Not paid'}</b></p>{booking.onlinePayments&&booking.paymentStatus!=='paid'&&['pending','confirmed'].includes(booking.status)&&<button disabled={paymentBusy} onClick={pay} style={{marginTop:8,padding:'12px 18px',border:0,borderRadius:9,background:'#0f766e',color:'#fff',fontWeight:700}}>{paymentBusy?'Opening secure checkout…':'Pay securely with Mobile Money'}</button>}
-        {['pending','confirmed'].includes(booking.status)&&<>
-          <hr style={{border:0,borderTop:'1px solid #e5e7eb',margin:'22px 0'}}/>
-          <h2 style={{fontSize:18}}>Reschedule</h2>
-          <label style={{display:'block',marginBottom:6}}>New date</label><input type="date" value={date} min={new Date().toISOString().slice(0,10)} onChange={e=>{setDate(e.target.value);setTime('')}} style={{padding:12,border:'1px solid #cbd5e1',borderRadius:9,width:'100%'}}/>
-          <label style={{display:'block',margin:'14px 0 6px'}}>Available time</label><select value={time} onChange={e=>setTime(e.target.value)} style={{padding:12,border:'1px solid #cbd5e1',borderRadius:9,width:'100%'}}><option value="">Choose a time</option>{slots.map(x=><option key={x}>{x}</option>)}</select>
-          <button disabled={busy||!time} onClick={()=>act('reschedule',{date,time})} style={{marginTop:14,padding:'12px 18px',border:0,borderRadius:9,background:'#1d4ed8',color:'#fff',fontWeight:700}}>Reschedule booking</button>
-          <button disabled={busy} onClick={()=>{if(confirm('Cancel this booking?'))act('cancel')}} style={{marginTop:14,marginLeft:10,padding:'12px 18px',border:0,borderRadius:9,background:'#fee2e2',color:'#991b1b',fontWeight:700}}>Cancel booking</button>
-        </>}
-      </>}
-      <p role="status" aria-live="polite" style={{marginTop:20,color:'#475569'}}>{message}</p>
-    </section>
+  const receiptHref=booking&&!['cancelled','rejected'].includes(booking.status)?'/api/public/'+encodeURIComponent(slug)+'/booking/'+encodeURIComponent(id)+'/receipt?token='+encodeURIComponent(token)+(typeof navigator!=='undefined'&&(navigator.language||'').startsWith('fr')?'&lang=fr':''):'';
+  const open=booking&&['pending','confirmed'].includes(booking.status);
+  return <main className="owner-ui mg">
+    <header className="mg-top"><OwnerBrand/></header>
+    <div className="mg-wrap">
+      <section className="mg-card" aria-labelledby="mg-title">
+        <h1 id="mg-title">Manage your booking</h1>
+        {booking?<>
+          <div className="mg-head"><div><b>{booking.serviceName}</b><span>{booking.date} at {booking.time}</span></div><em className={'mg-pill '+booking.status}>{booking.status}</em></div>
+          <dl className="mg-facts"><div><dt>Amount</dt><dd>{Number(booking.price||0).toLocaleString('fr-FR')} XAF</dd></div><div><dt>Payment</dt><dd>{booking.paymentStatus==='paid'?'Paid':'Not paid'}</dd></div></dl>
+          <div className="mg-actions">
+            {receiptHref&&<a className="btn" href={receiptHref} download><Download size={17} aria-hidden="true"/> Download receipt (PDF)</a>}
+            {booking.onlinePayments&&booking.paymentStatus!=='paid'&&open&&<button className="btn g" disabled={paymentBusy} onClick={pay}>{paymentBusy?'Opening secure checkout…':'Pay securely with Mobile Money'}</button>}
+          </div>
+          {open&&<section className="mg-section">
+            <h2><CalendarClock size={18} aria-hidden="true"/> Reschedule</h2>
+            <label htmlFor="mg-date">New date</label><input id="mg-date" type="date" value={date} min={new Date().toISOString().slice(0,10)} onChange={e=>{setDate(e.target.value);setTime('')}}/>
+            <label htmlFor="mg-time">Available time</label><select id="mg-time" value={time} onChange={e=>setTime(e.target.value)}><option value="">Choose a time</option>{slots.map(x=><option key={x}>{x}</option>)}</select>
+            <div className="mg-actions"><button className="btn" disabled={busy||!time} onClick={()=>act('reschedule',{date,time})}>Reschedule booking</button>
+            <button className="btn g mg-danger" disabled={busy} onClick={()=>{if(confirm('Cancel this booking?'))act('cancel')}}><Ban size={16} aria-hidden="true"/> Cancel booking</button></div>
+          </section>}
+        </>:null}
+        <p className="mg-msg" role="status" aria-live="polite">{message}</p>
+      </section>
+    </div>
   </main>;
 }

@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {Bell,CalendarDays,CalendarRange,ChevronRight,Copy,ExternalLink,Headset,Layers,LayoutDashboard,LogOut,Menu,MessagesSquare,Settings2,Sparkles,Users,Wallet,X,Clock,Check,Store} from 'lucide-react';
+import {Bell,CalendarDays,CalendarRange,ChevronRight,Copy,ExternalLink,Headset,Layers,LayoutDashboard,LogOut,Menu,MessagesSquare,Settings2,Sparkles,Users,Wallet,X,Clock,Check,Store,Eye} from 'lucide-react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
 import {weekFrom} from '@/lib/agenda';
 import {useLang,LanguageSwitch} from '@/components/i18n';
@@ -9,13 +9,15 @@ import OwnerBrand from '@/components/OwnerBrand';
 import Bookings from './Bookings';
 import Assistant from './Assistant';
 import Overview from './Overview';
+import Analytics from './Analytics';
+import LiveAlerts from './LiveAlerts';
 import './dashboard.css';
 
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
 const groups=[
   ['Workspace', [['Overview',LayoutDashboard],['Bookings',CalendarDays],['Staff & Calendar',CalendarRange],['Services',Layers],['Customers',Users]]],
   ['Communication', [['Messages',MessagesSquare],['AI Assistant',Sparkles],['Notifications',Bell]]],
-  ['Business', [['Profile & Hours',Settings2],['Billing',Wallet]]]
+  ['Business', [['Page Analytics',Eye],['Profile & Hours',Settings2],['Billing',Wallet]]]
 ];
 
 export default function Dash(){
@@ -41,16 +43,6 @@ export default function Dash(){
     if(q.get('paid')||q.get('transId'))setView({tab:'Billing'});
     load();
   },[load]);
-  useEffect(()=>{
-    if(d?.biz.status!=='active')return;
-    let current=true;
-    const poll=()=>api('notifications').then(rows=>{
-      if(current)setUnread(rows.filter(x=>!x.read).length);
-    }).catch(()=>{});
-    poll();
-    const timer=setInterval(poll,30000);
-    return ()=>{current=false;clearInterval(timer)};
-  },[d]);
   function open(tab,options={}){
     drawer.current?.close();
     setView({tab,...options});
@@ -101,6 +93,7 @@ export default function Dash(){
     <dialog className="owner-drawer" ref={drawer} onClick={e=>{if(e.target===drawer.current)drawer.current.close()}}>
       <div className="owner-rail">{navigation}</div>
     </dialog>
+    <LiveAlerts enabled={d?.biz.status==='active'} onUnread={setUnread} onOpen={()=>open('Notifications')}/>
     <main>
       <header className="workspace-bar">
         <button className="icon-btn mobile-control" aria-label={t('Open menu')} onClick={()=>drawer.current.showModal()}><Menu size={21}/></button>
@@ -136,6 +129,7 @@ export default function Dash(){
           {tab==='Customers'&&<Customers/>}
           {tab==='Messages'&&<Messages/>}
           {tab==='AI Assistant'&&<Assistant biz={biz} reload={load} on={integrations.ai}/>}
+          {tab==='Page Analytics'&&<Analytics biz={biz}/>}
           {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={integrations.cloudinary}/>}
           {tab==='Notifications'&&<><PushSetup/><Notifs onRead={()=>setUnread(0)}/></>}
           {tab==='Billing'&&<Billing b={billing} on={integrations.fapshi} reload={load}/>}
@@ -230,7 +224,9 @@ function Profile({biz,reload,cloud}){
     <label>Holidays / unavailable dates (comma separated, YYYY-MM-DD)</label><input value={p.closedDates.join(',')} onChange={e=>setP({...p,closedDates:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/>
     <div className="grid"><div><label>Slot interval (minutes)</label><input type="number" value={p.slotStep||30} onChange={e=>setP({...p,slotStep:Number(e.target.value)})}/></div><div><label>Business timezone (UTC offset)</label><select value={p.timezoneOffsetMin??60} onChange={e=>setP({...p,timezoneOffsetMin:Number(e.target.value)})}>{[[-300,'UTC−05:00'],[-240,'UTC−04:00'],[-60,'UTC−01:00'],[0,'UTC±00:00'],[60,'UTC+01:00 · Cameroon'],[120,'UTC+02:00'],[180,'UTC+03:00'],[240,'UTC+04:00'],[300,'UTC+05:00'],[330,'UTC+05:30'],[480,'UTC+08:00'],[540,'UTC+09:00']].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></div>
     <div><label>New bookings</label><select value={p.autoApprove===false?'manual':'auto'} onChange={e=>setP({...p,autoApprove:e.target.value==='auto'})}><option value="auto">Approve automatically</option><option value="manual">I approve manually</option></select></div>
-    <div><label>Email alerts</label><select value={p.notifyEmail===false?'no':'yes'} onChange={e=>setP({...p,notifyEmail:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div></div>
+    <div><label>Email alerts</label><select value={p.notifyEmail===false?'no':'yes'} onChange={e=>setP({...p,notifyEmail:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div>
+    <div><label>Weekly page traffic report (Mondays)</label><select value={p.notifyDigest===false?'no':'yes'} onChange={e=>setP({...p,notifyDigest:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div>
+    <div><label>Email clients about their bookings</label><select value={p.notifyClientEmails===false?'no':'yes'} onChange={e=>setP({...p,notifyClientEmails:e.target.value==='yes'})}><option value="yes">On (confirmations and receipts)</option><option value="no">Off</option></select></div></div>
     <p><button className="btn" onClick={async()=>{try{const {id,slug,ai,...rest}=p;await api('biz','PUT',rest);setOk(t('Saved'));reload()}catch(e){setOk('');alert(e.message)}}}>{t('Save')}</button> <span className="ok">{ok}</span></p></div>;
 }
 function Notifs({onRead}){

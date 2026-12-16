@@ -288,3 +288,10 @@ Vercel calls `/api/cron/reminders` once daily. The job is intended to email cust
 This repository is maintained as the CORSA Business project. For bugs or proposed changes, open an issue in the GitHub repository with a clear description, reproduction steps and relevant non-sensitive logs.
 
 Do not include passwords, private keys, access tokens, customer personal data or payment credentials in issues or logs.
+
+## Receipts, client e-mails and page analytics
+
+- **Receipts:** after booking, clients can download a branded PDF receipt (`GET /api/public/:slug/booking/:id/receipt?token=…`). It is linked from the booking confirmation, the manage-booking page, the customer account page and every booking e-mail. The PDF is generated in `lib/receipt.js` with no extra dependencies.
+- **E-mails (Resend):** branded HTML e-mails (`lib/email-templates.js`) go to clients on booking, confirmation, cancellation/rejection, completion and the day-before reminder, and to owners for new bookings and a Monday weekly traffic report. Requires `RESEND_API_KEY` and `EMAIL_FROM`. Owners can switch alerts, the weekly report and client e-mails off in *Profile & Hours*.
+- **Page analytics:** the public page records views, unique visitors (per browser session), traffic source, device, booking starts and contact clicks. Owners see them under *Page Analytics* in the dashboard (7/30/90 days).
+- The cron in `vercel.json` (`/api/cron/reminders`, daily) also sends the Monday weekly report.

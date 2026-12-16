@@ -25,7 +25,7 @@ export default function CustomerAccount(){
       <h3 style={{marginTop:28}}>{t('Booking history')}</h3>
       {bookings.length?<div style={{display:'grid',gap:12}}>{bookings.map(b=><article key={b.businessSlug+'-'+b.id} className="card" style={{padding:16}}>
         <div className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><b>{b.serviceName||t('Appointment')}</b><p className="mut" style={{margin:'4px 0'}}><a href={'/b/'+encodeURIComponent(b.businessSlug)}>{b.businessName}</a></p></div><span className="pill">{t(b.status)}</span></div>
-        <p style={{margin:'8px 0 0'}}>{b.date} · {b.time}{b.price!=null?' · '+Number(b.price).toLocaleString()+' XAF':''}</p>
+        <p style={{margin:'8px 0 0'}}>{b.date} · {b.time}{b.price!=null?' · '+Number(b.price).toLocaleString()+' XAF':''}</p>{b.receiptUrl&&<p style={{margin:'10px 0 0'}}><a className="btn s g" href={b.receiptUrl} download>{t('Download receipt')}</a></p>}
       </article>)}</div>:<p className="mut">{t('No matching bookings were found. Future bookings must use this account\'s email address.')}</p>}
     </section>:<section className="card" style={{maxWidth:520}}>
       <div className="row" style={{gap:8,marginBottom:20}}><button className={'btn '+(mode==='login'?'':'g')} onClick={()=>setMode('login')}>{t('Sign in')}</button><button className={'btn '+(mode==='register'?'':'g')} onClick={()=>setMode('register')}>{t('Create account')}</button></div>

@@ -3,6 +3,8 @@ import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
+import {Download,CircleCheck,Clock} from 'lucide-react';
+import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
   const {t}=useLang();const pathname=usePathname();
@@ -18,6 +20,14 @@ export default function BizClient({slug}){
       api('public/'+slug+'/visit','POST',{session,source:document.referrer||'direct',device}).catch(()=>{});
     }catch{}
   },[slug]);
+  useEffect(()=>{
+    if(!b)return;
+    const send=type=>api('public/'+slug+'/event','POST',{type}).catch(()=>{});
+    const onClick=e=>{if(e.target.closest?.('a[href^="tel:"],a[href^="mailto:"],a[href*="wa.me"]'))send('contact_click')};
+    const form=document.getElementById('profile-booking'),started=()=>send('booking_start');
+    document.addEventListener('click',onClick);form?.addEventListener('focusin',started,{once:true});form?.addEventListener('click',started,{once:true});
+    return ()=>{document.removeEventListener('click',onClick);form?.removeEventListener('focusin',started);form?.removeEventListener('click',started)};
+  },[b,slug]);
   if(nf)return <div className="wrap"><h2>{t('Business not found')}</h2></div>; if(!b)return <p className="wrap">{t('Loading…')}</p>;
   const mapUrl=b.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.address):'';
   const phoneDigits=String(b.phone||'').replace(/[^0-9]/g,'');
@@ -70,12 +80,15 @@ function Reviews({slug,reviews}){
  </section>;
 }
 function Book({b,slug}){
-  const {t}=useLang();
-  const [f,setF]=useState({serviceId:b.services[0]?.id,date:today()}),[sl,setSl]=useState([]),[res,setRes]=useState(null),[manageUrl,setManageUrl]=useState(''),[err,setErr]=useState('');
+  const {t,lang}=useLang();
+  const [f,setF]=useState({serviceId:b.services[0]?.id,date:today()}),[sl,setSl]=useState([]),[res,setRes]=useState(null),[manageUrl,setManageUrl]=useState(''),[receiptUrl,setReceiptUrl]=useState(''),[err,setErr]=useState('');
   useEffect(()=>{if(f.serviceId)api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>{setSl(r.slots);setF(x=>({...x,time:''}))})},[f.serviceId,f.date,slug]);
   const s=k=>e=>setF({...f,[k]:e.target.value});
-  async function go(){setErr('');try{const result=await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone,email:f.email});setRes(result.booking);setManageUrl(result.manageUrl||'')}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
-  if(res)return <div className="card"><h3 className="ok">{res.status==='confirmed'?'Booking confirmed':'Request received'}</h3><p>{res.serviceName} — {res.date} at {res.time}<br/>Reference: <b>{res.ref}</b></p>{manageUrl&&<p><a className="btn" href={manageUrl}>Manage, reschedule or cancel booking</a></p>}<p className="mut">Keep this private booking link safe. You can use it without creating an account.</p></div>;
+  async function go(){setErr('');try{const result=await api(`public/${slug}/book`,'POST',{...f,name:f.name,phone:f.phone,email:f.email});setRes(result.booking);setManageUrl(result.manageUrl||'');setReceiptUrl(result.receiptUrl||'')}catch(e){setErr(e.message);api(`public/${slug}/slots?service=${f.serviceId}&date=${f.date}`).then(r=>setSl(r.slots))}}
+  if(res){const confirmed=res.status==='confirmed';return <div className="card bk-done" role="status"><div className="bk-done-icon">{confirmed?<CircleCheck size={30} aria-hidden="true"/>:<Clock size={30} aria-hidden="true"/>}</div><h3>{t(confirmed?'Booking confirmed':'Request received')}</h3><p className="mut">{confirmed?t('Your receipt is ready. We also sent it to your email if you gave one.'):t('The business will confirm shortly. You can download your receipt now.')}</p>
+    <dl className="bk-summary"><div><dt>{t('Service')}</dt><dd>{res.serviceName}</dd></div><div><dt>{t('Date')}</dt><dd>{res.date} · {res.time}</dd></div>{res.price!=null&&<div><dt>{t('Amount')}</dt><dd>{Number(res.price||0).toLocaleString('fr-FR')} XAF</dd></div>}<div><dt>{t('Reference')}</dt><dd>{res.ref}</dd></div></dl>
+    <div className="bk-actions">{receiptUrl&&<a className="btn" href={receiptUrl+(lang==='fr'?'&lang=fr':'')} download><Download size={17} aria-hidden="true"/> {t('Download receipt')}</a>}{manageUrl&&<a className="btn g" href={manageUrl}>{t('Manage, reschedule or cancel booking')}</a>}</div>
+    <p className="mut bk-note">{t('Keep this private booking link safe. You can use it without creating an account.')}</p></div>}
   if(!b.services.length)return null;
   return <div className="card profile-booking-card"><div className="profile-section-heading"><span>{t('BOOK DIRECTLY')}</span><h2>{t('Book an appointment')}</h2><p>{t('Complete the details below. You can book without creating an account.')}</p></div><div className="grid"><div><label>{t('Service')}</label><select value={f.serviceId} onChange={s('serviceId')}>{b.services.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div><label>{t('Date')}</label><input type="date" min={today()} value={f.date} onChange={s('date')}/></div></div>
