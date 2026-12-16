@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test"
+    "test": "vitest run"
   },
   "dependencies": {
     "next": "16.5.2",
@@ -16,5 +16,8 @@
     "jose": "5.9.3",
     "bcryptjs": "2.4.3"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "vitest": "^2.1.9"
+  }
 }
