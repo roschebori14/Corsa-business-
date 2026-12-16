@@ -42,9 +42,10 @@ const docs={
  ]}
 };
 export function generateStaticParams(){return Object.keys(docs).map(slug=>({slug}))}
-export async function generateMetadata({params}){const d=docs[params.slug];return {title:d?d.title+' | CORSA Business':'Legal | CORSA Business',description:d?.intro||'CORSA Business legal information.'}}
-export default function LegalPage({params}){
- const doc=docs[params.slug];
+export async function generateMetadata({params}){const {slug:routeSlug}=await params;const d=docs[routeSlug];return {title:d?d.title+' | CORSA Business':'Legal | CORSA Business',description:d?.intro||'CORSA Business legal information.'}}
+export default async function LegalPage({params}){
+ const {slug:routeSlug}=await params;
+ const doc=docs[routeSlug];
  if(!doc)return <main className="legal-page"><div className="legal-wrap"><h1>Page not found</h1><Link href="/">Return to CORSA Business</Link></div></main>;
  return <main className="legal-page"><header className="legal-top"><Link href="/" className="site-brand">CORSA <span>Business</span></Link><Link href="/">← Back to home</Link></header>
  <article className="legal-wrap"><div className="legal-kicker">CORSA BUSINESS · LEGAL</div><h1>{doc.title}</h1><p className="legal-intro">{doc.intro}</p><p className="legal-date">Effective date: 15 December 2026</p>

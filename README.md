@@ -57,3 +57,7 @@ Businesses can optionally connect their own Fapshi payment credentials for custo
 - Configure and test scheduled Firebase backups using a protected external storage destination.
 - Optional server error monitoring is available through an HTTPS webhook (`ERROR_MONITORING_WEBHOOK`). Events contain sanitized error metadata only, not request bodies, cookies or credentials.
 - Run a small Fapshi live payment only with an authorized test transaction and verify the receipt and paid-through date.
+
+## Diagnosing database/login problems
+Open `https://<your-app>/api/health?secret=<CRON_SECRET>`: it reports which Firebase variables are set/malformed, pings the database and returns a hint. Without the secret it only returns `{ok,database}`.
+Email verification is enforced only when `RESEND_API_KEY` and `EMAIL_FROM` are both set; otherwise new accounts are auto-verified.
