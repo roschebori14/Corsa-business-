@@ -23,8 +23,12 @@ export const fakeDb={ref:(path='')=>({
     async get(){let rows=Object.entries(getAt(path)||{}).map(([k,v])=>[k,v,v?.[child]]).sort((a,b)=>(a[2]>b[2]?1:a[2]<b[2]?-1:(a[0]>b[0]?1:-1)));
       if(q.lo)rows=rows.filter(r=>r[2]<q.lo[0]||(r[2]===q.lo[0]&&(q.lo[1]==null||r[0]<q.lo[1])));
       if(q.n)rows=rows.slice(-q.n);const o={};rows.forEach(r=>{o[r[0]]=r[1]});return snap(parts(path).pop(),o)}};return q},
-  transaction:async fn=>{const cur=getAt(path)===undefined?null:clone(getAt(path));const next=fn(cur);
-    if(next===undefined)return {committed:false,snapshot:snap(parts(path).pop(),cur)};
+  transaction:async fn=>{const actual=getAt(path)===undefined?null:clone(getAt(path));
+    // Real Firebase first calls the updater with null when nothing is cached; undefined there aborts the transaction.
+    let next=fn(null);
+    if(next===undefined)return {committed:false,snapshot:snap(parts(path).pop(),null)};
+    if(JSON.stringify(next)===JSON.stringify(actual)||actual!==null){const cur=actual;next=fn(cur);}
+    if(next===undefined)return {committed:false,snapshot:snap(parts(path).pop(),actual)};
     setAt(path,next);return {committed:true,snapshot:snap(parts(path).pop(),next)};},
 })};
 export const get=async p=>{const v=getAt(p);return v===undefined?null:clone(v)};

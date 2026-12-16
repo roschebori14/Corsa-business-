@@ -152,7 +152,7 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
   if(await limited('verify-token:'+ip,20,3600000))return ERR('Too many attempts',429);
   const token=String(body.token||'');if(!/^[a-f0-9]{64}$/.test(token))return ERR('Invalid or expired verification link',400);
   const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
-  const claim=await ref.transaction(v=>v&&['verify','customer-verify'].includes(v.type)&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const claim=await ref.transaction(v=>v===null?null:(['verify','customer-verify'].includes(v.type)&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined));
   const record=claim.snapshot.val();
   if(!claim.committed){
     // Repeat visit (reload, Gmail in-app browser, link prefetch): succeed if this link already verified the account.
@@ -185,7 +185,7 @@ R('POST','auth/reset-password',null,async({body,ip})=>{
   if(await limited('reset:'+ip,8,3600000))return ERR('Too many attempts. Try again later.',429);
   const token=String(body.token||''),password=String(body.password||'');if(!/^[a-f0-9]{64}$/.test(token)||password.length<10||password.length>128)return ERR('Use a valid reset link and a password of at least 10 characters.');
   const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
-  const claim=await ref.transaction(v=>v&&v.type==='reset'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
+  const claim=await ref.transaction(v=>v===null?null:(v.type==='reset'&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined));
   const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This reset link is invalid, expired or already used.',400);
   await upd('users/'+record.uid,{passHash:await bcrypt.hash(password,12),passwordChangedAt:Date.now()});
   await del('emailActionTokens/'+hash);await audit({id:record.uid},'password_reset');return J({ok:true});
