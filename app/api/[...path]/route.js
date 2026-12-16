@@ -141,8 +141,11 @@ R('POST','auth/login',null,async({body,ip})=>{
 });
 R('POST','auth/resend-verification',null,async({body,ip})=>{
   if(await limited('verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
-  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
-  if(u&&u.role==='owner'&&u.emailVerified!==true){const sent=await sendActionLink(email,uid,'verify');return J({ok:true,emailSent:!!sent.ok});}
+  const email=String(body.email||'').trim().toLowerCase();
+  if(!email||email.length>254)return J({ok:true});
+  if(await limited('verify-resend-email:'+email,3,3600000))return J({ok:true}); // silent: never reveal whether the address exists
+  const uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  if(u&&u.role==='owner'&&u.emailVerified!==true)await sendActionLink(email,uid,'verify');
   return J({ok:true});
 });
 R('POST','auth/verify-email',null,async({body,ip})=>{
@@ -172,7 +175,9 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
 });
 R('POST','auth/forgot-password',null,async({body,ip})=>{
   if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
-  const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
+  const email=String(body.email||'').trim().toLowerCase();
+  if(email.length>254||await limited('forgot-email:'+email,3,3600000))return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
+  const uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
   if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');{const m=actionEmail({kind:'reset',link:base+'/reset-password?token='+token,ttl:'1 hour'});await sendEmail(email,m.subject,m.text,m.html);}}
   return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
 });
@@ -208,7 +213,9 @@ R('POST','customer/register',null,async({body,ip})=>{
 });
 R('POST','customer/resend-verification',null,async({body,ip})=>{
   if(await limited('customer-verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
-  const email=String(body.email||'').trim().toLowerCase(),id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
+  const email=String(body.email||'').trim().toLowerCase();
+  if(!email||email.length>254||await limited('customer-verify-email:'+email,3,3600000))return J({ok:true});
+  const id=await get('customerByEmail/'+emailKey(email)),u=id&&await get('customerUsers/'+id);
   if(u&&u.emailVerified!==true)await sendActionLink(email,id,'customer-verify');
   return J({ok:true});
 });
@@ -359,6 +366,7 @@ R('POST','public/:slug/booking/:id/pay',null,async({p,body,ip})=>{
   const b=await bizBySlug(p.slug);if(!b||b.status!=='active')return ERR('Business not found',404);
   const booking=await customerBooking(b.id,p.id,body.token);if(!booking)return ERR('Booking access link is invalid or expired.',403);
   if(booking.paymentStatus==='paid')return ERR('This booking has already been paid.',409);
+  if(['cancelled','rejected','completed'].includes(booking.status))return ERR('This booking can no longer be paid online.',409);
   const stored=b.paymentGateway;if(!stored?.enabled||!stored.apiUser||!stored.apiKey)return ERR('Online payments are not configured by this business.',501);
   const amount=Math.round(Number(booking.price));if(!Number.isSafeInteger(amount)||amount<100)return ERR('This booking amount is not eligible for online payment.',400);
   const credentials={apiUser:decryptSecret(stored.apiUser),apiKey:decryptSecret(stored.apiKey),baseUrl:stored.baseUrl};
@@ -730,8 +738,9 @@ owner('POST','billing/verify',async({biz,body})=>{
   if(!transId)return J({status:'NONE'});
   try{return J(await applyPayment(transId,biz.id))}catch{return J({status:'PENDING'})}
 });
-const fapshiHook=async({body})=>{
-  const id=body?.transId; if(!id||typeof id!=='string')return J({ok:true});
+const fapshiHook=async({body,ip})=>{
+  const id=body?.transId; if(!id||typeof id!=='string'||!/^[\w-]{4,160}$/.test(id))return J({ok:true});
+  if(await limited('fapshi-hook:'+ip,120,60000))return J({ok:true});
   try{await applyPayment(id)}catch(e){console.error(e)}
   try{await applyBusinessPayment(id)}catch(e){console.error('Business payment webhook verification failed:',e)} return J({ok:true});
 };
