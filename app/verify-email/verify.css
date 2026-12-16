@@ -1,0 +1,13 @@
+.verify{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:linear-gradient(145deg,#092f32,#10564f)}
+.verify-card{width:min(100%,460px);background:#fff;border-radius:24px;padding:34px 30px 32px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.28);display:flex;flex-direction:column;align-items:center}
+.verify-card .owner-brand{color:#092f32;margin-bottom:26px}
+.verify-card h1{font-size:28px;letter-spacing:-.04em;margin:14px 0 8px;color:#102f32}
+.verify-card p{color:var(--mut);margin:0 0 22px;line-height:1.6}
+.verify-card .verify-hint{font-size:14px;margin-top:-8px}
+.verify-card .btn{width:100%;min-height:48px;font-size:15px;background:#08786a;border-color:#08786a}
+.verify-card .btn:hover{background:#075e55;border-color:#075e55}
+.verify-icon{display:grid;place-items:center;width:72px;height:72px;border-radius:50%}
+.verify-icon.ok{background:#e1f7ed;color:#08786a}.verify-icon.bad{background:#fdecec;color:#c43232}.verify-icon.spin{background:#eef6f4;color:#08786a}
+.verify-icon.spin svg{animation:vspin 1s linear infinite}
+@keyframes vspin{to{transform:rotate(360deg)}}
+.verify-foot{color:#9ef0c9;font-size:13px}

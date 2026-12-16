@@ -5,6 +5,7 @@ import {get,set,upd,del,list,newId,db} from '@/lib/fb';
 import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail,emailReady} from '@/lib/notify';
+import {actionEmail} from '@/lib/email-templates.js';
 import {bookingSummary} from '@/lib/agenda';
 import {initialAssistant} from '@/lib/registration';
 import {runAssistant} from '@/lib/ai';
@@ -38,9 +39,8 @@ async function issueEmailToken(uid,type,ttl=86400000){
 async function sendActionLink(email,uid,type){
   const token=await issueEmailToken(uid,type),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');
   const path=type.includes('verify')?'verify-email':'reset-password';
-  const subject=type.includes('verify')?'Verify your CORSA Business email':'Reset your CORSA Business password';
-  const body='Open this link: '+base+'/'+path+'?token='+token+'\nThis link expires in 24 hours.';
-  return sendEmail(email,subject,body);
+  const m=actionEmail({kind:type.includes('verify')?'verify':'reset',link:base+'/'+path+'?token='+token});
+  return sendEmail(email,m.subject,m.text,m.html);
 }
 const defaultHours=()=>Object.fromEntries(['mon','tue','wed','thu','fri','sat','sun'].map(d=>[d,{open:'08:00',close:'18:00',closed:d==='sun'}]));
 async function audit(u,action,detail){
@@ -150,21 +150,30 @@ R('POST','auth/verify-email',null,async({body,ip})=>{
   const token=String(body.token||'');if(!/^[a-f0-9]{64}$/.test(token))return ERR('Invalid or expired verification link',400);
   const hash=crypto.createHash('sha256').update(token).digest('hex'),ref=db().ref('emailActionTokens/'+hash);
   const claim=await ref.transaction(v=>v&&['verify','customer-verify'].includes(v.type)&&!v.usedAt&&v.expiresAt>Date.now()?{...v,usedAt:Date.now()}:undefined);
-  const record=claim.snapshot.val();if(!claim.committed||!record?.uid)return ERR('This verification link is invalid, expired or already used.',400);
+  const record=claim.snapshot.val();
+  if(!claim.committed){
+    // Repeat visit (reload, Gmail in-app browser, link prefetch): succeed if this link already verified the account.
+    if(record?.uid&&record.usedAt&&record.expiresAt>Date.now()-DAY){
+      const again=record.type==='customer-verify'?await get('customerUsers/'+record.uid):await get('users/'+record.uid);
+      if(again&&(again.emailVerified===true||Date.now()-record.usedAt<30000))return J({ok:true,customer:record.type==='customer-verify',alreadyVerified:true});
+    }
+    return ERR('This verification link is invalid, expired or already used.',400);
+  }
+  if(!record?.uid)return ERR('This verification link is invalid, expired or already used.',400);
   if(record.type==='customer-verify'){
     const customer=await get('customerUsers/'+record.uid);if(!customer)return ERR('Customer account not found',404);
     await upd('customerUsers/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
-    await del('emailActionTokens/'+hash);await audit(customer,'customer_email_verified');return J({ok:true,customer:true});
+    await audit(customer,'customer_email_verified');return J({ok:true,customer:true});
   }
   const u=await get('users/'+record.uid);if(!u)return ERR('Account not found',404);
   await upd('users/'+record.uid,{emailVerified:true,emailVerifiedAt:Date.now()});
   if(u.bizId)await upd('businesses/'+u.bizId,{emailVerified:true,emailVerifiedAt:Date.now()});
-  await del('emailActionTokens/'+hash);await audit(u,'email_verified');return J({ok:true});
+  await audit(u,'email_verified');return J({ok:true});
 });
 R('POST','auth/forgot-password',null,async({body,ip})=>{
   if(await limited('forgot:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
   const email=String(body.email||'').trim().toLowerCase(),uid=await get(`userByEmail/${emailKey(email)}`),u=uid&&await get(`users/${uid}`);
-  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');await sendEmail(email,'Reset your CORSA Business password','Open this link: '+base+'/reset-password?token='+token+'\nThis link expires in one hour.');}
+  if(u&&u.status!=='suspended'){const token=await issueEmailToken(uid,'reset',3600000),base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'');{const m=actionEmail({kind:'reset',link:base+'/reset-password?token='+token,ttl:'1 hour'});await sendEmail(email,m.subject,m.text,m.html);}}
   return J({ok:true,message:'If an account exists for that email, a reset link will be sent.'});
 });
 R('POST','auth/reset-password',null,async({body,ip})=>{
