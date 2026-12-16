@@ -206,9 +206,9 @@ R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
   if(Number(await get('directoryMeta/indexVersion')||0)<2){
-    for(const biz of await list('businesses'))await syncDirectory(biz);
-    await set('directoryMeta/indexVersion',2);
-    await set('directoryMeta/backfilledAt',Date.now());
+    let failed=0;
+    for(const biz of await list('businesses')){try{await syncDirectory(biz)}catch(e){failed++;console.error('directory backfill failed for',biz?.id,e?.message)}}
+    if(!failed){await set('directoryMeta/indexVersion',2);await set('directoryMeta/backfilledAt',Date.now())}
   }
   const toItem=b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0});
   if(!query&&!category&&!location){
