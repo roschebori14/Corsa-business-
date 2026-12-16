@@ -1,4 +1,4 @@
-import {NextResponse} from 'next/server';
+import {NextResponse,after} from 'next/server';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import {get,set,upd,del,list,newId,db} from '@/lib/fb';
@@ -49,20 +49,33 @@ async function audit(u,action,detail){
     return Object.fromEntries(kept);
   });
 }
+// Keeps the search index of ONE business in sync with a single multi-location write
+// (the old version awaited every token delete/write one by one: hundreds of round trips).
 async function syncDirectory(biz){
-  if(!biz||biz.status!=='active'||!biz.slug||!biz.name){if(biz?.id){const old=await get('directory/'+biz.id);for(const token of old?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);for(const token of old?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);if(old?.categoryKey)await del('directoryCategory/'+old.categoryKey+'/'+biz.id);await del('directory/'+biz.id);}return;}
-  const previous=await get('directory/'+biz.id);
-  for(const token of previous?.searchTokens||[])await del('directorySearch/'+token+'/'+biz.id);
-  for(const token of previous?.locationTokens||[])await del('directoryLocation/'+token+'/'+biz.id);
-  if(previous?.categoryKey)await del('directoryCategory/'+previous.categoryKey+'/'+biz.id);
-  const searchTokens=indexWords([biz.name,biz.description,biz.category,...Object.values(biz.socials||{})].join(' '));
+  if(!biz?.id)return;
+  const previous=(await get('directory/'+biz.id))||{},w={};
+  for(const t of previous.searchTokens||[])w['directorySearch/'+t+'/'+biz.id]=null;
+  for(const t of previous.locationTokens||[])w['directoryLocation/'+t+'/'+biz.id]=null;
+  if(previous.categoryKey)w['directoryCategory/'+previous.categoryKey+'/'+biz.id]=null;
+  if(biz.status!=='active'||!biz.slug||!biz.name){w['directory/'+biz.id]=null;await upd('',w);return;}
+  const searchTokens=indexWords([biz.name,biz.description,biz.category,...Object.values(biz.socials||{}).filter(x=>typeof x==='string')].join(' '));
   const locationTokens=indexWords(biz.address),categoryKey=indexKey(biz.category||'Other');
-  const row={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address,...Object.values(biz.socials||{})].join(' ').toLowerCase(),searchTokens,locationTokens,categoryKey};
-  await set('directory/'+biz.id,row);
-  const writes={};for(const token of searchTokens)writes['directorySearch/'+token+'/'+biz.id]=true;
-  for(const token of locationTokens)writes['directoryLocation/'+token+'/'+biz.id]=true;
-  writes['directoryCategory/'+categoryKey+'/'+biz.id]=true;
-  await upd('',writes);
+  w['directory/'+biz.id]={id:biz.id,name:biz.name,slug:biz.slug,logo:biz.logo||'',cover:biz.cover||'',description:String(biz.description||'').slice(0,500),category:biz.category||'Other',address:biz.address||'',verified:biz.verified===true,createdAt:biz.createdAt||Date.now(),searchText:[biz.name,biz.description,biz.category,biz.address].join(' ').toLowerCase(),searchTokens,locationTokens,categoryKey};
+  for(const t of searchTokens)w['directorySearch/'+t+'/'+biz.id]=true;     // later assignments win over the nulls above
+  for(const t of locationTokens)w['directoryLocation/'+t+'/'+biz.id]=true;
+  w['directoryCategory/'+categoryKey+'/'+biz.id]=true;
+  await upd('',w);
+}
+// Builds the index for every business. NEVER runs inside a visitor's request: it is started after
+// the response is sent, guarded by a lock so concurrent visitors do not start it twice.
+async function backfillDirectory(){
+  const lock=await db().ref('directoryMeta/backfillLock').transaction(c=>(c&&Date.now()-c<300000)?undefined:Date.now());
+  if(!lock.committed)return;
+  try{
+    let failed=0;
+    for(const biz of await list('businesses')){try{await syncDirectory(biz)}catch(e){failed++;console.error('directory backfill failed for',biz?.id,e?.message)}}
+    if(!failed){await set('directoryMeta/indexVersion',2);await set('directoryMeta/backfilledAt',Date.now())}
+  }finally{await del('directoryMeta/backfillLock').catch(()=>{})}
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',onlinePayments:!!b.paymentGateway?.enabled,
@@ -206,12 +219,23 @@ R('GET','me',null,async({user})=>{
 R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
-  if(Number(await get('directoryMeta/indexVersion')||0)<2){
-    let failed=0;
-    for(const biz of await list('businesses')){try{await syncDirectory(biz)}catch(e){failed++;console.error('directory backfill failed for',biz?.id,e?.message)}}
-    if(!failed){await set('directoryMeta/indexVersion',2);await set('directoryMeta/backfilledAt',Date.now())}
-  }
+  const indexReady=Number(await get('directoryMeta/indexVersion')||0)>=2;
+  if(!indexReady)after(()=>backfillDirectory().catch(e=>console.error('directory backfill',e?.message)));
   const toItem=b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:String(b.description||'').slice(0,240),category:b.category||'Other',address:b.address||'',verified:b.verified===true,serviceCount:0});
+  const byRank=(a,b)=>(Number(b.verified===true)-Number(a.verified===true))||(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||String(b.id).localeCompare(String(a.id));
+  // Plain scan of the businesses list: slower for huge catalogues but always correct. It is the
+  // fallback while the index is being built, or if the index query ever fails.
+  const viaScan=async()=>{
+    const categoryKey=category?indexKey(category):'';
+    const rows=(await list('businesses')).filter(b=>b&&b.status==='active'&&b.slug&&b.name).filter(b=>{
+      const hay=[b.name,b.description,b.category,...Object.values(b.socials||{}).filter(x=>typeof x==='string')].join(' ').toLowerCase();
+      return (!query||hay.includes(query))&&(!location||String(b.address||'').toLowerCase().includes(location))&&(!categoryKey||indexKey(b.category||'Other')===categoryKey);
+    }).sort(byRank);
+    const cursor=String(q.get('cursor')||''),remaining=cursor?rows.filter(b=>isAfterDirectoryCursor(b,cursor)):rows;
+    const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
+    return J({items:items.map(toItem),total:rows.length,limit,hasMore,nextCursor:hasMore&&last?String(Number(last.verified===true))+'~'+String(last.createdAt||0)+'~'+last.id:null});
+  };
+  const viaIndex=async()=>{
   if(!query&&!category&&!location){
     const cursor=String(q.get('cursor')||''),parts=cursor.split('~');
     let ref=db().ref('directory').orderByChild('createdAt');
@@ -237,6 +261,9 @@ R('GET','public/directory',null,async({q})=>{
   const remaining=cursor?businesses.filter(b=>isAfterDirectoryCursor(b,cursor)):businesses;
   const items=remaining.slice(0,limit),last=items[items.length-1],hasMore=remaining.length>limit;
   return J({items:items.map(toItem),total:null,limit,hasMore,nextCursor:hasMore&&last?String(Number(last.verified===true))+'~'+String(last.createdAt)+'~'+last.id:null});
+  };
+  if(indexReady){try{return await viaIndex()}catch(e){console.error('directory index query failed, using scan:',e?.message)}}
+  return viaScan();
 });
 
 // ---------- public (customer)
