@@ -5,6 +5,8 @@ import {get,set,upd,del,list,newId,db} from '@/lib/fb';
 import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail,emailReady} from '@/lib/notify';
+import {bookingSummary} from '@/lib/agenda';
+import {initialAssistant} from '@/lib/registration';
 import {runAssistant} from '@/lib/ai';
 import {limited} from '@/lib/rate';
 import {initiate,fapshiReady,initiateWithCredentials,validFapshiBase} from '@/lib/fapshi';
@@ -98,13 +100,15 @@ R('POST','auth/register',null,async({body,ip})=>{
   if(await limited('reg'+ip,5,600000))return ERR('Too many attempts',429);
   const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
-  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
-  if(businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
+  const ai=initialAssistant(body.assistant);
+  if(!ai)return ERR('Complete the business knowledge, booking rules and three customer replies.');
+  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
+  if(category.length>100||String(body.ownerName).length>160||businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
   if(body.logo&&!String(body.logo).startsWith('https://'))return ERR('Please upload a valid business logo.');
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
   let slug=slugify(businessName); if(await get(`slugs/${slug}`))slug+='-'+Math.random().toString(36).slice(2,6);
   const uid=newId(),bid=newId();
-  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),email,logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai:{enabled:true,name:'Assistant',style:'friendly and concise',language:'',info:'',rules:'',questions:'name and phone number',faqs:[]}};
+  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:!emailReady(),createdAt:Date.now()});
   await set(`userByEmail/${emailKey(email)}`,uid); await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
@@ -428,10 +432,9 @@ owner('DELETE','payment-gateway',async({biz,user})=>{
 });
 owner('GET','stats',async({biz})=>{
   const bs=await list(`bookings/${biz.id}`),n=nowLocal(biz),cs=await list(`customers/${biz.id}`),cv=await list(`conversations/${biz.id}`);
-  const c=s=>bs.filter(b=>b.status===s).length;
-  const rev=bs.filter(b=>['confirmed','completed'].includes(b.status)).reduce((a,b)=>a+(Number(b.price)||0),0);
   const pageVisitsToday=Number((await get(`pageVisitDaily/${biz.id}/${n.date}`))?.count||0);
-  return J({pageVisitsToday,customers:cs.length,bookings:bs.length,upcoming:bs.filter(b=>b.status==='confirmed'&&b.date>=n.date).length,completed:c('completed'),cancelled:c('cancelled'),pending:c('pending'),revenue:rev,unreadMessages:cv.filter(x=>x.unread>0).length,aiBookings:bs.filter(b=>b.source==='ai').length,needsAttention:cv.filter(x=>x.needsAttention).length});
+  return J({...bookingSummary(bs,n),pageVisitsToday,customers:cs.length,
+    unreadMessages:cv.filter(x=>x.unread>0).length,needsAttention:cv.filter(x=>x.needsAttention).length});
 });
 owner('PUT','biz',async({biz,body,user})=>{
   const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','ai','timezoneOffsetMin'];
@@ -464,7 +467,18 @@ owner('POST','services',async({biz,body})=>{
   const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name,price,duration,description,active:body.active!==false}); return J({ok:true});
 });
 owner('DELETE','services/:id',async({biz,p})=>{await del(`services/${biz.id}/${p.id}`);return J({ok:true})});
-owner('GET','bookings',async({biz})=>{const rows=(await db().ref(`bookings/${biz.id}`).orderByChild('createdAt').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)));});
+owner('GET','bookings',async({biz,q})=>{
+  const status=q.get('status')||'all', key=q.get('key'), before=Number(q.get('before'));
+  if(!['all','confirmed','pending','completed','cancelled','rejected'].includes(status))return ERR('Invalid status');
+  if(key&&(!/^[\w-]{1,60}$/.test(key)||!Number.isSafeInteger(before)))return ERR('Invalid cursor');
+  let query=db().ref('bookings/'+biz.id).orderByChild('createdAt');
+  if(key)query=query.endBefore(before,key);
+  // For a status search filter before limiting, so older pending requests remain reachable.
+  if(status==='all')query=query.limitToLast(100);
+  const rows=Object.values((await query.get()).val()||{});
+  return J(rows.filter(b=>status==='all'||b.status===status)
+    .sort((a,b)=>b.createdAt-a.createdAt||(a.id<b.id?1:a.id>b.id?-1:0)).slice(0,100));
+});
 owner('POST','bookings',async({biz,body})=>{const r=await createBooking(biz,{...body,source:'manual'});return r.ok?J(r):ERR(r.error,409)});
 owner('POST','bookings/:id/status',async({biz,p,body})=>{
   if(!['confirmed','rejected','cancelled','completed','pending'].includes(body.status))return ERR('Bad status');

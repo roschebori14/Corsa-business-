@@ -1,0 +1,60 @@
+.access {display:grid;grid-template-columns:clamp(355px,36vw,610px) minmax(0,1fr);min-height:100dvh;background:white}
+.access aside {background:linear-gradient(145deg,#092f32,#10564f);color:white;position:sticky;top:0;height:100dvh;min-height:580px;display:flex;flex-direction:column;overflow:hidden}
+.access aside .owner-brand {margin:clamp(30px,5vh,60px) 12% 20px;align-self:flex-start}
+.access-guide {margin:auto 12%;padding:16px 0}
+.access aside img {width:100%;min-height:0;object-fit:cover;object-position:bottom}
+.access h2 {font-size:clamp(28px,2.6vw,44px);letter-spacing:-.045em;line-height:1.13;text-wrap:balance}
+.access aside p {color:#c1e0d7;font-size:18px}
+.access ol {list-style:none;margin:28px 0 0;padding:0}
+.access li {position:relative;padding-bottom:clamp(16px,2.6vh,30px)}
+.access li:last-child {padding-bottom:0}
+.access li:not(:last-child):after {content:'';position:absolute;left:16px;top:34px;width:1px;bottom:0;background:#ffffff40}
+.access li button {color:white;background:none;border:0;font-weight:600;display:flex;align-items:center;gap:15px;padding:0;cursor:pointer;text-align:left}
+.access li button:disabled {opacity:1;cursor:default}
+.access li button span {display:grid;place-items:center;width:34px;height:34px;border:1px solid #ffffff55;border-radius:50%;font-size:14px;color:#9ef0c9}
+.access [aria-current] span {background:#90e7c6;color:#073e3b;box-shadow:0 0 0 5px #90e7c619}
+.access [aria-current] ~ li button,.access [aria-current] ~ li span {color:#bdd1ce;font-weight:450}
+.access section {display:flex;flex-direction:column;min-width:0;padding:28px 6% 42px}
+.access header,.access footer,.access-help {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;font-size:14px;color:var(--mut)}
+.access header {margin-bottom:30px}
+.access header a {font-weight:700;margin-left:5px}
+.access header .owner-brand {display:none}
+.access-form {width:min(100%,490px);margin:auto}
+.access-progress {display:flex;align-items:center;gap:10px;color:var(--pri);font-size:13px;font-weight:600;margin-bottom:16px}
+.access-progress b {background:#e1f7ed;border-radius:6px;padding:4px 9px}
+.access-progress div {display:flex;gap:5px;margin-left:auto}
+.access-progress i {width:19px;height:4px;border-radius:4px;background:var(--line)}
+.access-progress .filled {background:var(--pri)}
+.access h1 {font-size:clamp(28px,2.55vw,39px);letter-spacing:-.05em;margin:0 0 10px;text-wrap:balance;outline:none}
+.access p:not(.err) {color:var(--mut)}
+.access h1 + p {margin-bottom:26px}
+.access fieldset {padding:0;border:none;margin:0;min-width:0;display:grid;gap:17px}
+.access label {margin:0;display:grid;gap:7px}
+.access textarea {min-height:92px}
+.access .access-upload {display:flex;align-items:center;gap:16px;cursor:pointer;padding:15px 18px;border:1px dashed #94bbb3;background:#f7fbfa;border-radius:12px;color:var(--pri)}
+.access-upload:hover,.access-upload:focus-within {outline:2px solid var(--pri)}
+.access-upload span,.access-upload img {display:grid;place-items:center;object-fit:cover;width:46px;height:46px;background:#dff4ed;border-radius:10px}
+.access small:not(.owner-brand small) {display:flex;align-items:center;gap:6px;font-weight:450;color:var(--mut);font-size:13px;margin-top:3px}
+.access footer {margin:26px 0 12px}
+.access footer .btn {min-height:48px;font-size:15px}
+.access footer .btn:last-child {flex:1}
+.access-help button,.access-review button,.access-password button {background:none;border:0;padding:0;cursor:pointer;color:var(--pri);font-weight:650}
+.access-password {position:relative}
+.access-password input {margin-top:7px;padding-right:48px}
+.access-password button {position:absolute;bottom:0;right:0;color:var(--mut);display:grid;place-items:center;width:46px;height:46px}
+.access-review {background:#f4f9f8;padding:4px 16px;border-radius:12px;min-width:0}
+.access-review button {font-size:13px;display:flex;align-items:center;text-align:left;justify-content:space-between;gap:12px;width:100%;padding:8px 0}
+.access-review button+button {border-top:1px solid var(--line)}
+.access-review span {display:grid;color:var(--mut);font-weight:450;overflow-wrap:anywhere}
+.access-review strong {color:var(--ink);font-size:14px}
+@media(max-width:830px){
+ .access {display:block}
+ .access aside {display:none}
+ .access section {padding:20px max(20px,5%) 32px}
+ .access header .owner-brand {display:inline-flex;color:var(--ink)}
+ .access header>span {width:100%;text-align:right}
+ .access header {margin-bottom:clamp(20px,5vh,50px)}
+ .access-progress i {width:12px}
+ .access footer .btn {font-size:14px;padding:9px 12px}
+ .access-help {font-size:13px}
+}

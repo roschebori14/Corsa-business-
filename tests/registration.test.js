@@ -1,0 +1,43 @@
+import {beforeEach, expect, it} from 'vitest';
+import {reset, list} from './fake-db.js';
+import {call} from './helpers.js';
+import {runAssistant} from '@/lib/ai';
+import * as routes from '../app/api/[...path]/route.js';
+
+const business = {
+  businessName:'Studio', category:'Beauty & Salon', description:'Hair salon', address:'Akwa',
+  ownerName:'Jo', phone:'123456789', logo:'https://example.com/logo.png',
+  email:'owner@example.com', password:'test-password'
+};
+const assistant = {
+  style:'Friendly and concise', info:'Next to the library', rules:'24 hours notice',
+  answers:['Walk-ins welcome.', ' Cash only. ', 'Bring a photo.']
+};
+const register = data => call(routes, 'POST', 'auth/register', {body:{...business, assistant:data}});
+beforeEach(reset);
+
+it.each([null, {...assistant, info:' '}, {...assistant, rules:[]}, {...assistant, answers:['a']},
+  {...assistant, answers:['one','two','   ']}, {...assistant, answers:['one','two','x'.repeat(1501)]}])
+('rejects incomplete assistant setup before writing an account (%#)', async input => {
+  expect((await register(input)).status).toBe(400);
+  expect(await list('businesses')).toHaveLength(0);
+  expect(await list('users')).toHaveLength(0);
+});
+
+it('saves editable FAQs and handles exact customer questions without a model call', async () => {
+  const result = await register({...assistant,enabled:false,extra:'discard me'});
+  expect(result.status).toBe(200);
+  expect(result.json).toMatchObject({pendingApproval:true, verificationRequired:false});
+  const [biz] = await list('businesses');
+  expect(biz.status).toBe('pending');
+  expect(biz.ai).toMatchObject({enabled:true,info:assistant.info,rules:assistant.rules,style:assistant.style});
+  expect(biz.ai.extra).toBeUndefined();
+  expect(biz.ai.faqs).toHaveLength(3);
+  expect(await runAssistant(biz,[],[],' HOW can I pay ?')).toEqual({manual:true,reply:'Cash only.'});
+});
+
+it('stores French starter questions for French applications', async () => {
+  await register({...assistant,locale:'fr',answers:['Oui','En espèces','Une photo']});
+  const [biz] = await list('businesses');
+  expect(await runAssistant(biz,[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
+});
