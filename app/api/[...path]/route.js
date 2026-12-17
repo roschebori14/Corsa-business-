@@ -836,8 +836,8 @@ const fapshiHook=async({body,ip})=>{
   try{await applyBusinessPayment(id)}catch(e){console.error('Business payment webhook verification failed:',e)} return J({ok:true});
 };
 R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshiHook);
-R('GET','cron/reminders',null,async({req})=>{
-  if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
+// Daily housekeeping: tomorrow's booking reminders, Monday traffic digests, cleanup. Called by Vercel Cron or by the super admin.
+async function runDailyJob(){
   let sent=0;
   const warnings=[];
   // Housekeeping is optional: a missing .indexOn rule must never stop reminders and digests.
@@ -870,7 +870,16 @@ R('GET','cron/reminders',null,async({req})=>{
     }catch(e){console.error('Weekly digest failed for',b.id,e?.message)}
   }
   await set('system/lastCron',{at:Date.now(),sent,digests,warnings}).catch(()=>{});
-  return J({sent,digests,warnings});
+  return {sent,digests,warnings};
+}
+R('GET','cron/reminders',null,async({req})=>{
+  if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
+  return J(await runDailyJob());
+});
+sup('POST','super/run-daily-job',async({user})=>{
+  const result=await runDailyJob();
+  await audit(user,'run_daily_job',`sent=${result.sent} digests=${result.digests}`);
+  return J(result);
 });
 
 let settingsCache={at:0,v:{}};
