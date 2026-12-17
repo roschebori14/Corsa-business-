@@ -785,8 +785,10 @@ async function cachedSettings(){
   try{settingsCache={at:Date.now(),v:(await get('platformSettings'))||{}}}catch(e){console.error('platformSettings unavailable',e?.message)}
   return settingsCache.v;
 }
+let lastErrAt=0;
+function remember(route,e){const n=Date.now();if(n-lastErrAt<5000)return;lastErrAt=n;Promise.resolve(set('system/lastApiError',{at:n,route:String(route).slice(0,80),code:String(e?.code||e?.name||'').slice(0,60),message:String(e?.message||e).slice(0,300)})).catch(()=>{})}
 function failure(e,route){
-  console.error('API error on',route,e);
+  console.error('API error on',route,e);remember(route,e);
   const msg=String(e?.message||'');
   if(e?.code==='DB_UNAVAILABLE'||e?.code==='FIREBASE_CONFIG'||/firebase|database|credential|private key|ENOTFOUND|ETIMEDOUT|PERMISSION_DENIED|UNAUTHENTICATED|DECODER/i.test(msg))
     return ERR('The database is temporarily unreachable. Please try again shortly.',503);

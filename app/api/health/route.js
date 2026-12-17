@@ -40,6 +40,13 @@ export async function GET(req) {
       emailVerificationActive: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM)
     });
   }
+  if (detailed && ok) {
+    try {
+      const [biz, ver, maint, lastErr, aiErr, mailErr] = await Promise.all([db().ref('businesses').get(), get('directoryMeta/indexVersion'), get('platformSettings/maintenance'), get('system/lastApiError'), get('system/aiLastError'), get('system/lastEmailError')]);
+      const b = biz.val() || {};
+      body.data = { businesses: Object.keys(b).length, activeBusinesses: Object.values(b).filter(x => x && x.status === 'active').length, indexVersion: ver || 0, maintenanceMode: maint === true, lastApiError: lastErr || null, aiLastError: aiErr || null, lastEmailError: mailErr || null };
+    } catch (e) { body.data = { error: String(e?.message || e).slice(0, 200) }; }
+  }
   if (detailed && new URL(req.url).searchParams.get('ai') === '1') {
     try {
       const r = await callGemini({ system: 'Reply ONLY with JSON {"reply":"pong"}', contents: [{ role: 'user', parts: [{ text: 'ping' }] }], apiKey: process.env.GEMINI_API_KEY || '' });
