@@ -125,7 +125,7 @@ function Chat({slug,name}){
       const r=await api(`public/${slug}/chat`,'POST',{message,convId:cid.current,token:token.current});
       cid.current=r.convId;token.current=r.convToken;
       try{localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken)}catch{}
-      setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1}]);
+      setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1,responseMs:r.responseMs,fast:r.fast}]);
     }catch(e){
       if(String(e.message||e).includes('Conversation access expired')){
         try{localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug)}catch{}
