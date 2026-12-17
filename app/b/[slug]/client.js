@@ -127,6 +127,17 @@ function Chat({slug,name}){
       try{localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken)}catch{}
       setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1}]);
     }catch(e){
+      if(String(e.message||e).includes('Conversation access expired')){
+        try{localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug)}catch{}
+        cid.current=null;token.current=null;
+        try{
+          const r=await api(`public/${slug}/chat`,'POST',{message});
+          cid.current=r.convId;token.current=r.convToken;
+          try{localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken)}catch{}
+          setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1}]);
+          return;
+        }catch(retryError){e=retryError}
+      }
       setError(e.message||t('Message could not be sent. Please try again.'));
       setMs(x=>x.filter(m=>m.id!==localId));
       setDraft(message);
@@ -136,7 +147,7 @@ function Chat({slug,name}){
     {open?<section className="corsa-chat-panel" aria-label={t('Business assistant chat')}>
       <header className="corsa-chat-header">
         <div className="corsa-chat-avatar"><Sparkles size={19}/></div>
-        <div className="corsa-chat-heading"><strong>{name||t('Business assistant')}</strong><span><i/> {t('Usually replies instantly')}</span></div>
+        <div className="corsa-chat-heading"><strong>{name||t('Business assistant')}</strong><span><i/> {t('Online · ready to help')}</span></div>
         <button className="corsa-chat-close" type="button" onClick={()=>setOpen(false)} aria-label={t('Close chat')}><X size={20}/></button>
       </header>
       <div className="corsa-chat-messages" aria-live="polite" aria-relevant="additions text">
