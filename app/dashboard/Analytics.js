@@ -29,10 +29,10 @@ export default function Analytics({biz}){
   const [days,setDays]=useState(30),[data,setData]=useState(null),[error,setError]=useState(false);
   useEffect(()=>{
     let live=true;setData(null);setError(false);
-    api('analytics?days='+days).then(r=>{if(live)setData(r)}).catch(()=>{if(live)setError(true)});
+    api('analytics?days='+days).then(r=>{if(live)setData(r)}).catch(e=>{if(live)setError(String(e?.message||'error').slice(0,140))});
     return ()=>{live=false};
   },[days]);
-  if(error)return <div className="card" role="alert">{t('Could not load your analytics.')} <button className="btn s g" onClick={()=>setDays(d=>d)}>{t('Try again')}</button></div>;
+  if(error)return <div className="card" role="alert">{t('Could not load your analytics.')} {typeof error==='string'&&<small className="mut">({error})</small>} <button className="btn s g" onClick={()=>{setError(false);setData(null);api('analytics?days='+days).then(setData).catch(e=>setError(String(e?.message||'error').slice(0,140)))}}>{t('Try again')}</button></div>;
   if(!data)return <div className="card" role="status">{t('Loading…')}</div>;
   const tot=data.totals,srcTotal=data.sources.reduce((n,s)=>n+s.count,0)||1,devTotal=(data.devices.mobile||0)+(data.devices.desktop||0)||1;
   const metrics=[[Eye,'Page views',tot.views],[Users,'Unique visitors',tot.unique],[CalendarDays,'Booking starts',tot.bookingStarts],[CalendarCheck,'Online bookings',tot.bookings],[Percent,'Visitors who booked',tot.conversion+'%']];
