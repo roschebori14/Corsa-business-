@@ -115,8 +115,8 @@ R('POST','auth/register',null,async({body,ip})=>{
   const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
   const ai=initialAssistant(body.assistant);
-  if(!ai)return ERR('Complete the business knowledge, booking rules and three customer replies.');
-  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
+  if(!ai)return ERR('The optional assistant setup is incomplete. Please review it or leave it blank.');
+  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim())return ERR('Complete the required business details and use a valid email and password (8+ characters).');
   if(category.length>100||String(body.ownerName).length>160||businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
   if(body.logo&&!String(body.logo).startsWith('https://'))return ERR('Please upload a valid business logo.');
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
@@ -204,7 +204,7 @@ R('POST','auth/change-password',null,async({body,user,ip})=>{
 R('POST','customer/register',null,async({body,ip})=>{
   if(await limited('customer-register:'+ip,5,3600000))return ERR('Too many attempts. Try again later.',429);
   const email=normalizeCustomerEmail(body.email),password=String(body.password||''),name=String(body.name||'').trim(),phone=String(body.phone||'').trim();
-  if(!validCustomerRegistration({email,password,name,phone}))return ERR('Enter your name, a valid email, phone number and a password of at least 10 characters.');
+  if(!validCustomerRegistration({email,password,name,phone}))return ERR('Enter your name, a valid email and a password of at least 10 characters.');
   const emailId=emailKey(email),id=newId();
   const claim=await db().ref('customerByEmail/'+emailId).transaction(v=>v||id);
   if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
