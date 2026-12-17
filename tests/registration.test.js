@@ -41,3 +41,11 @@ it('stores French starter questions for French applications', async () => {
   const [biz] = await list('businesses');
   expect(await runAssistant(biz,[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
 });
+
+it('allows a simple business application without configuring the assistant first', async () => {
+  const result = await call(routes, 'POST', 'auth/register', {body:{...business,logo:'',assistant:undefined}});
+  expect(result.status).toBe(200);
+  const [biz] = await list('businesses');
+  expect(biz.logo).toBe('');
+  expect(biz.ai).toMatchObject({enabled:false,faqs:[],info:'',rules:''});
+});
