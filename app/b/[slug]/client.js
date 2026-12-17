@@ -153,7 +153,7 @@ function Chat({slug,name}){
       <div className="corsa-chat-messages" aria-live="polite" aria-relevant="additions text">
         <div className="corsa-chat-welcome"><div className="corsa-chat-welcome-icon"><Sparkles size={18}/></div><strong>{t('How can we help?')}</strong><p>{t('Ask about services, prices, opening hours or appointments.')}</p></div>
         {loading&&<div className="corsa-chat-loading">{t('Loading your conversation…')}</div>}
-        {!loading&&ms.map((m,i)=><div key={m.id||m.at||i} className={'corsa-chat-row '+(m.from==='customer'?'is-customer':'is-assistant')}><div className="corsa-chat-bubble">{m.text}</div></div>)}
+        {!loading&&ms.map((m,i)=><div key={m.id||m.at||i} className={'corsa-chat-row '+(m.from==='customer'?'is-customer':'is-assistant')}><div className="corsa-chat-bubble">{m.text}</div>{m.from!=='customer'&&Number.isFinite(Number(m.responseMs))&&<small className="corsa-chat-meta">{m.fast?t('Instant answer'):t('Answered in')} {m.fast?'':(Number(m.responseMs)/1000).toFixed(1)+'s'}</small>}</div>)}
         {busy&&<div className="corsa-chat-row is-assistant"><div className="corsa-chat-bubble corsa-chat-typing" role="status" aria-label={t('Assistant is thinking')}><i/><i/><i/></div></div>}
         {error&&<div className="corsa-chat-error" role="alert">{error} <button type="button" onClick={()=>send(draft)}>{t('Retry')}</button></div>}
         <div ref={end}/>
