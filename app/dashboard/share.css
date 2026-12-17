@@ -1,0 +1,14 @@
+/* Public link card */
+.share-card{background:linear-gradient(145deg,#092f32,#10564f);color:#fff;border:0;margin-bottom:18px}
+.share-card h2{color:#fff;margin:0 0 4px;font-size:20px}.share-card .mut{color:#bfe0d7;margin:0;font-size:14px}
+.share-url{margin:16px 0}
+.share-url a{display:block;background:#ffffff14;border:1px dashed #90e7c6;border-radius:12px;padding:14px 16px;color:#90e7c6;font-size:clamp(15px,2.4vw,20px);font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere;text-decoration:none}
+.share-url a:hover{background:#ffffff22}
+.share-actions{display:flex;flex-wrap:wrap;gap:10px}
+.share-actions .btn:not(.g){background:#90e7c6;border-color:#90e7c6;color:#073e3b}
+.share-actions .btn.g{background:#ffffff14;border-color:#ffffff40;color:#fff}.share-actions .btn.g:hover{background:#ffffff26}
+.share-away{margin-top:16px;border-top:1px solid #ffffff2e;padding-top:14px}
+.share-away summary{cursor:pointer;font-weight:700;color:#90e7c6}
+.share-away label{display:block;margin:12px 0 6px;color:#bfe0d7;font-size:14px}
+.share-away textarea{width:100%;border-radius:10px;border:1px solid #ffffff40;background:#ffffff12;color:#fff;padding:12px;font:inherit;margin-bottom:10px}
+.share-away .btn.s.g{background:#ffffff14;border-color:#ffffff40;color:#fff}

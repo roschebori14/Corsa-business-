@@ -3,6 +3,7 @@ import {CalendarDays, CalendarCheck, Users, Wallet, ArrowRight, CalendarClock, M
 import {useLang} from '@/components/i18n';
 import {api,xaf} from '@/lib/client';
 import {weekFrom} from '@/lib/agenda';
+import ShareLink from './ShareLink';
 
 function Agenda({stats,open}) {
   const {lang,t} = useLang();
@@ -75,6 +76,7 @@ export default function Overview({open,biz,aiOnline}) {
         <CalendarPlus size={18}/>{t('Add booking')}
       </button>
     </div>
+    <ShareLink biz={biz}/>
     <div className="metric-grid">
       {metrics.map(([Icon,name,value,note,destination])=><button key={name} className="card metric" onClick={()=>open(destination)}>
         <span><i><Icon size={18}/></i>{t(name)}</span>
