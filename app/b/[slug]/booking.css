@@ -11,7 +11,7 @@
 
 /* CORSA public assistant: responsive support-chat experience */
 .corsa-chat-root{position:fixed;right:20px;bottom:20px;z-index:50;font-family:inherit}
-.corsa-chat-launcher{display:flex;align-items:center;gap:11px;padding:10px 18px 10px 10px;border:0;border-radius:999px;background:#087d73;color:#fff;font:700 14px inherit;box-shadow:0 10px 30px #073c3b35;cursor:pointer;transition:transform .18s,box-shadow .18s}
+.corsa-chat-launcher{display:flex;align-items:center;gap:11px;padding:10px 18px 10px 10px;border:0;border-radius:999px;background:#087d73;color:#fff;font-family:inherit;font-size:14px;font-weight:700;box-shadow:0 10px 30px #073c3b35;cursor:pointer;transition:transform .18s,box-shadow .18s}
 .corsa-chat-launcher:hover{transform:translateY(-2px);box-shadow:0 14px 34px #073c3b45}
 .corsa-chat-launcher>span{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#ffffff20}
 .corsa-chat-launcher>i,.corsa-chat-heading>span i{width:8px;height:8px;border-radius:50%;background:#58d69c;display:inline-block;box-shadow:0 0 0 3px #58d69c22}
@@ -42,7 +42,7 @@
 .corsa-chat-suggestions{display:flex;gap:7px;overflow:auto;padding:8px 12px;background:#f6f9f9;scrollbar-width:none}
 .corsa-chat-suggestions button{white-space:nowrap;border:1px solid #cfe4e1;border-radius:999px;background:#fff;color:#08756d;padding:7px 10px;font-size:10px;font-weight:750;cursor:pointer}
 .corsa-chat-composer{display:flex;align-items:flex-end;gap:9px;padding:11px 12px;border-top:1px solid #e8efee;background:#fff}
-.corsa-chat-composer textarea{flex:1;min-width:0;max-height:100px;min-height:42px;resize:none;border:1px solid #dce7e5;border-radius:13px;padding:11px 12px;background:#f9fbfb;color:#1d3940;font:12px/1.5 inherit;outline:none}
+.corsa-chat-composer textarea{flex:1;min-width:0;max-height:100px;min-height:42px;resize:none;border:1px solid #dce7e5;border-radius:13px;padding:11px 12px;background:#f9fbfb;color:#1d3940;font-family:inherit;font-size:12px;line-height:1.5;outline:none}
 .corsa-chat-composer textarea:focus{border-color:#61aaa2;box-shadow:0 0 0 3px #087d7312}
 .corsa-chat-composer>button{width:42px;height:42px;flex:none;display:grid;place-items:center;border:0;border-radius:13px;background:#087d73;color:#fff;cursor:pointer}
 .corsa-chat-composer>button:disabled{opacity:.45;cursor:not-allowed}
