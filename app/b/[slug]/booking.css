@@ -53,3 +53,6 @@
 .corsa-chat-footnote{text-align:center;padding:7px 8px 10px;color:#91a09e;font-size:9px;background:#fff}
 @media(max-width:560px){.corsa-chat-root{right:12px;bottom:12px}.corsa-chat-panel{width:calc(100vw - 24px);height:min(680px,calc(100dvh - 90px));border-radius:19px}.corsa-chat-launcher{padding:8px 15px 8px 8px}.corsa-chat-launcher>span{width:36px;height:36px}}
 @media(prefers-reduced-motion:reduce){.corsa-chat-panel{animation:none}.corsa-chat-typing i,.corsa-chat-send-spinner{animation:none}}
+
+.corsa-chat-meta{display:block;margin:4px 4px 0;color:#91a09e;font-size:9px;line-height:1.3}
+.is-customer .corsa-chat-meta{text-align:right}
