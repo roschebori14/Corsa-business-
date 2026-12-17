@@ -445,9 +445,33 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
       if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
     }else{
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
-    const out=await runAssistant(b,services,hist,text); reply=out.reply; fastReply=!!out.fast; const responseMs=Date.now()-requestStarted; await add('ai',reply,{responseMs,fast:!!out.fast});
-    if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
-    else await notify(b,'message',`New chat from ${conv.customerName}`,text);
+    const asksForAnotherBooking=/\b(another|additional|one more|new appointment|second appointment|autre rendez-vous|un autre rendez-vous)\b/i.test(text);
+    if(conv.bookingId&&/\b(book|booking|reserve|reservation|appointment|rendez-?vous|réserver|réservation|rdv)\b/i.test(text)&&!asksForAnotherBooking){
+      const existing=await get(`bookings/${b.id}/${conv.bookingId}`);
+      if(existing){
+        reply=`This conversation already has a booking: ${existing.serviceName} on ${existing.date} at ${existing.time}. Reference: ${existing.id.slice(-6).toUpperCase()}.`;
+        fastReply=true;
+      }
+    }
+    if(!reply){
+      const out=await runAssistant(b,services,hist,text); reply=out.reply; fastReply=!!out.fast;
+      if(out.booking){
+        const booked=out.booking;
+        conv.bookingId=booked.id;
+        const accessToken=crypto.randomBytes(32).toString('hex');
+        await set(`bookingAccess/${b.id}/${booked.id}`,{tokenHash:hashAccessToken(accessToken),createdAt:Date.now(),expiresAt:Date.now()+180*DAY});
+        const manageUrl=`${(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/$/,'')}/booking/manage?slug=${encodeURIComponent(b.slug)}&id=${encodeURIComponent(booked.id)}&token=${accessToken}`;
+        const receiptUrl='/api/public/'+encodeURIComponent(b.slug)+'/booking/'+encodeURIComponent(booked.id)+'/receipt?token='+accessToken;
+        if(booked.email)await emailCustomer(b,booked,'created',{manageUrl,token:accessToken}).catch(e=>console.error('AI booking customer email failed:',e));
+        reply += `\nManage your appointment: ${manageUrl}\nReceipt: ${receiptUrl}`;
+      }
+      const responseMs=Date.now()-requestStarted;
+      await add('ai',reply,{responseMs,fast:!!out.fast});
+      if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
+      else await notify(b,'message',`New chat from ${conv.customerName}`,text);
+    }else{
+      await add('ai',reply,{responseMs:Date.now()-requestStarted,fast:true});
+    }
     }
   }
   await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply,responseMs:reply?Date.now()-requestStarted:null,fast:fastReply});
