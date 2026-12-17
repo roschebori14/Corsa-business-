@@ -15,5 +15,7 @@ test('AI actions must reference a real service and valid booking details',()=>{
   assert.equal(validateAssistantAction({...base,serviceId:'missing'},services,[],'Book it'),false);
   assert.equal(validateAssistantAction({...base,time:'29:99'},services,[],'Book it'),false);
   assert.equal(validateAssistantAction({...base,name:''},services,[],'Book it'),false);
+  assert.equal(validateAssistantAction({...base,email:'not-an-email'},services,[],'Book it'),false);
+  assert.equal(validateAssistantAction({...base,email:'alex@example.com'},services,[],'Book it'),true);
   assert.equal(validateAssistantAction({type:'check',serviceId:'svc-1',date:'2026-12-20'},services,[],'availability?'),true);
 });
