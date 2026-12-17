@@ -41,6 +41,13 @@ it('rejects registration without at least one valid customer payment method', as
   expect(result.status).toBe(400);expect(await list('businesses')).toHaveLength(0);
 });
 
+it('answers customer payment questions with configured methods instead of stale FAQ text',async()=>{
+  await register(assistant);const [biz]=await list('businesses');
+  const result=await runAssistant(biz,[],[],'How can I pay?');
+  expect(result.reply).toContain('+237 677123456');
+  expect(result.reply).toContain('MTN Mobile Money');
+  expect(result.reply).not.toContain('Orange Money');
+});
 it('stores configured customer payment methods on the business', async()=>{
   await register(assistant);const [biz]=await list('businesses');expect(biz.paymentMethods.momo).toEqual({enabled:true,number:'+237 677123456',accountName:'Jo'});expect(biz.paymentMethods.orange.enabled).toBe(false);
 });
