@@ -544,7 +544,12 @@ owner('POST','bookings/:id/status',async({biz,p,body})=>{
 owner('GET','analytics',async({biz,q})=>J(await getAnalytics(biz,Number(q.get('days'))||30,Number(biz.timezoneOffsetMin??process.env.TZ_OFFSET_MIN??60))));
 owner('POST','bookings/:id/reschedule',async({biz,p,body})=>{const r=await reschedule(biz,p.id,body.date,body.time);return r.ok?J(r):ERR(r.error,409)});
 owner('GET','slots',async({biz,q})=>{const s=await get(`services/${biz.id}/${q.get('service')}`);return J({slots:s?await slots(biz,s,q.get('date')):[]})});
-owner('GET','customers',async({biz})=>{const rows=(await db().ref(`customers/${biz.id}`).orderByChild('lastBooking').limitToLast(100).get()).val()||{};return J(Object.values(rows).sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0)));});
+owner('GET','customers',async({biz})=>{
+  let rows;
+  try{rows=(await db().ref(`customers/${biz.id}`).orderByChild('lastBooking').limitToLast(100).get()).val()||{}}
+  catch(e){console.error('Ordered customers query failed (missing .indexOn rule?), using unindexed read:',e?.message);rows=(await get(`customers/${biz.id}`))||{}}
+  return J(Object.values(rows).filter(c=>c&&typeof c==='object').sort((a,b)=>(b.lastBooking||0)-(a.lastBooking||0)).slice(0,100));
+});
 owner('PUT','customers/:key',async({biz,p,body})=>{await upd(`customers/${biz.id}/${p.key}`,{notes:String(body.notes||'').slice(0,2000),status:String(body.status||'').slice(0,30)});return J({ok:true})});
 owner('GET','conversations',async({biz})=>J((await list(`conversations/${biz.id}`)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))));
 owner('GET','conversations/:id',async({biz,p})=>{
@@ -834,7 +839,12 @@ R('POST','fapshi/webhook',null,fapshiHook);R('POST','fapshi-webhook',null,fapshi
 R('GET','cron/reminders',null,async({req})=>{
   if(req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
   let sent=0;
-  const expired=await db().ref('rateLimits').orderByChild('expiresAt').endAt(Date.now()).limitToFirst(500).get();if(expired.exists()){const remove={};expired.forEach(x=>{remove[x.key]=null});await db().ref('rateLimits').update(remove)}
+  const warnings=[];
+  // Housekeeping is optional: a missing .indexOn rule must never stop reminders and digests.
+  try{
+    const expired=await db().ref('rateLimits').orderByChild('expiresAt').endAt(Date.now()).limitToFirst(500).get();
+    if(expired.exists()){const remove={};expired.forEach(x=>{remove[x.key]=null});await db().ref('rateLimits').update(remove)}
+  }catch(e){warnings.push('rateLimits cleanup skipped: '+String(e?.message||e).slice(0,140));console.error('Cron: rateLimits cleanup skipped:',e?.message)}
   for(const b of await list('businesses')){ if(!isActive(b))continue;
     const local=nowLocal(b),tm=new Date(Date.parse(local.date+'T00:00:00Z')+DAY).toISOString().slice(0,10);
     for(const bk of await list(`bookings/${b.id}`)){ if(bk.date===tm&&bk.status==='confirmed'&&!bk.reminded&&bk.email){
@@ -859,8 +869,8 @@ R('GET','cron/reminders',null,async({req})=>{
       const d=await sendEmail(b.email,m.subject,m.text,m.html);if(d.ok)digests++;
     }catch(e){console.error('Weekly digest failed for',b.id,e?.message)}
   }
-  await set('system/lastCron',{at:Date.now(),sent,digests}).catch(()=>{});
-  return J({sent,digests});
+  await set('system/lastCron',{at:Date.now(),sent,digests,warnings}).catch(()=>{});
+  return J({sent,digests,warnings});
 });
 
 let settingsCache={at:0,v:{}};
