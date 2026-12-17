@@ -7,7 +7,7 @@ import * as routes from '../app/api/[...path]/route.js';
 const business = {
   businessName:'Studio', category:'Beauty & Salon', description:'Hair salon', address:'Akwa',
   ownerName:'Jo', phone:'123456789', logo:'https://example.com/logo.png',
-  email:'owner@example.com', password:'test-password'
+  email:'owner@example.com', password:'test-password', paymentMethods:{momo:{enabled:true,number:'+237 677123456',accountName:'Jo'},orange:{enabled:false}}
 };
 const assistant = {
   style:'Friendly and concise', info:'Next to the library', rules:'24 hours notice',
@@ -34,6 +34,22 @@ it('saves editable FAQs and handles exact customer questions without a model cal
   expect(biz.ai.extra).toBeUndefined();
   expect(biz.ai.faqs).toHaveLength(3);
   expect(await runAssistant(biz,[],[],' HOW can I pay ?')).toEqual({manual:true,reply:'Cash only.'});
+});
+
+it('rejects registration without at least one valid customer payment method', async () => {
+  const result=await call(routes,'POST','auth/register',{body:{...business,paymentMethods:{momo:{enabled:false},orange:{enabled:false}},assistant}});
+  expect(result.status).toBe(400);expect(await list('businesses')).toHaveLength(0);
+});
+
+it('answers customer payment questions with configured methods instead of stale FAQ text',async()=>{
+  await register(assistant);const [biz]=await list('businesses');
+  const result=await runAssistant(biz,[],[],'How can I pay?');
+  expect(result.reply).toContain('+237 677123456');
+  expect(result.reply).toContain('MTN Mobile Money');
+  expect(result.reply).not.toContain('Orange Money');
+});
+it('stores configured customer payment methods on the business', async()=>{
+  await register(assistant);const [biz]=await list('businesses');expect(biz.paymentMethods.momo).toEqual({enabled:true,number:'+237 677123456',accountName:'Jo'});expect(biz.paymentMethods.orange.enabled).toBe(false);
 });
 
 it('stores French starter questions for French applications', async () => {

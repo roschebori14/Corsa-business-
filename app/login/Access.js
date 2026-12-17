@@ -31,7 +31,7 @@ function Credentials({register, email, setEmail, password, setPassword}) {
 export default function Access({register}) {
   const {lang, t} = useLang();
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState({style:tones[0]});
+  const [form, setForm] = useState({style:tones[0],paymentMethods:{momo:{enabled:false,number:'',accountName:''},orange:{enabled:false,number:'',accountName:''}}});
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [file, setFile] = useState(null);
@@ -101,6 +101,7 @@ export default function Access({register}) {
     setError(''); setNotice('');
     if (register && !last) {
       if (!file) return setError(t('Add your business logo to continue.'));
+      if(step===1&&!['momo','orange'].some(k=>form.paymentMethods?.[k]?.enabled))return setError(t('Enable at least one payment method.'));
       for (const input of e.currentTarget.querySelectorAll('[required]')) {
         if (!input.value.trim()) {
           input.focus();
@@ -177,6 +178,16 @@ export default function Access({register}) {
             <label>{t('Owner / contact person')}<input required maxLength={160} autoComplete="name" {...field('ownerName')}/></label>
             <label>{t('Business phone')}<input required type="tel" maxLength={40} placeholder="+237 …" autoComplete="tel" {...field('phone')}/></label>
             <label>{t('Full address')}<input required maxLength={240} autoComplete="street-address" placeholder={t('Street, area and city')} {...field('address')}/></label>
+            <div className="access-payment-methods">
+              <h3>{t('How can customers pay you?')}</h3><p>{t('Add at least one payment method. Customers will see these details and your AI assistant can share them when asked.')}</p>
+              {['momo','orange'].map(key=>{const item=form.paymentMethods?.[key]||{};return <section key={key}>
+                <label className="access-payment-toggle"><input type="checkbox" checked={!!item.enabled} onChange={e=>setForm(v=>({...v,paymentMethods:{...(v.paymentMethods||{}),[key]:{...item,enabled:e.target.checked}}}))}/><strong>{key==='momo'?'MTN Mobile Money':'Orange Money'}</strong></label>
+                {item.enabled&&<div className="grid">
+                  <label>{t('Payment number')}<input required type="tel" inputMode="tel" maxLength={24} placeholder="+237 6…" value={item.number||''} onChange={e=>setForm(v=>({...v,paymentMethods:{...(v.paymentMethods||{}),[key]:{...item,number:e.target.value}}}))}/></label>
+                  <label>{t('Account holder name')}<input required maxLength={100} value={item.accountName||''} onChange={e=>setForm(v=>({...v,paymentMethods:{...(v.paymentMethods||{}),[key]:{...item,accountName:e.target.value}}}))}/></label>
+                </div>}
+              </section>})}
+            </div>
             <label>{t('Website (optional)')}<input type="url" maxLength={200} placeholder="https://" {...field('website')}/></label>
             <div className="grid">
               <label>Instagram {t('(optional)')}<input maxLength={200} {...field('instagram')}/></label>
