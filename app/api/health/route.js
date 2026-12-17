@@ -2,6 +2,8 @@ import {NextResponse} from 'next/server';
 import crypto from 'crypto';
 import {db,get,firebaseConfigReport} from '@/lib/fb';
 import {callGemini} from '@/lib/gemini.js';
+import {emailProviders} from '@/lib/mailer.js';
+import {sendEmail} from '@/lib/notify.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +48,12 @@ export async function GET(req) {
       const b = biz.val() || {};
       body.data = { businesses: Object.keys(b).length, activeBusinesses: Object.values(b).filter(x => x && x.status === 'active').length, indexVersion: ver || 0, maintenanceMode: maint === true, lastApiError: lastErr || null, aiLastError: aiErr || null, lastEmailError: mailErr || null };
     } catch (e) { body.data = { error: String(e?.message || e).slice(0, 200) }; }
+  }
+  if (detailed) body.emailProviders = emailProviders();
+  if (detailed && new URL(req.url).searchParams.get('mail') === '1') {
+    const to = process.env.SUPER_ADMIN_EMAIL || '';
+    const r = await sendEmail(to, 'CORSA health check e-mail', 'E-mail delivery works.', '');
+    body.mail = { to, ok: !!r.ok, provider: r.provider || null, error: r.ok ? null : String(r.reason || '').slice(0, 200), detail: r.ok ? [] : (r.detail || []) };
   }
   if (detailed && new URL(req.url).searchParams.get('ai') === '1') {
     try {

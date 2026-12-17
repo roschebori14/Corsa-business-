@@ -5,6 +5,8 @@ import {get,set,upd,del,list,newId,db} from '@/lib/fb';
 import {issue,logout,me,issueCustomer,logoutCustomer,customerMe} from '@/lib/auth';
 import {slots,createBooking,setStatus,reschedule,isActive,nowLocal} from '@/lib/booking';
 import {notify,sendEmail,emailReady} from '@/lib/notify';
+import {emailConfigured,emailProviders} from '@/lib/mailer.js';
+import {ownerAlertEmail,appUrl as emailAppUrl} from '@/lib/email-templates.js';
 import {actionEmail} from '@/lib/email-templates.js';
 import {bookingSummary} from '@/lib/agenda';
 import {initialAssistant} from '@/lib/registration';
@@ -555,6 +557,15 @@ owner('POST','conversations/:id/reply',async({biz,p,body})=>{
   await upd(`conversations/${biz.id}/${p.id}`,{mode:'human',needsAttention:false,updatedAt:Date.now()}); return J({ok:true});
 });
 owner('POST','conversations/:id/mode',async({biz,p,body})=>{await upd(`conversations/${biz.id}/${p.id}`,{mode:body.mode==='ai'?'ai':'human',needsAttention:false});return J({ok:true})});
+owner('GET','notifications/email-status',async({biz})=>J({configured:emailConfigured(),providers:emailProviders(),enabled:biz.notifyEmail!==false,to:biz.email||''}));
+owner('POST','notifications/email-test',async({biz})=>{
+  if(await limited('emailtest'+biz.id,5,600000))return ERR('Too many test e-mails. Try again in a few minutes.',429);
+  if(!biz.email)return ERR('Add a business e-mail address in your profile first.');
+  if(!emailConfigured())return ERR('E-mail delivery is not configured on the platform yet.',501);
+  const m=ownerAlertEmail({title:'Test e-mail from CORSA',body:'Your e-mail alerts are working. You will receive new bookings, cancellations, customer messages and payments here.',dashboardUrl:emailAppUrl()+'/dashboard'});
+  const r=await sendEmail(biz.email,m.subject,m.text,m.html);
+  return r.ok?J({ok:true,provider:r.provider,to:biz.email}):ERR('Delivery failed: '+String(r.reason||'unknown').slice(0,200),502);
+});
 owner('GET','notifications',async({biz})=>J((await list(`notifications/${biz.id}`)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,100)));
 owner('POST','notifications/read',async({biz})=>{
   const ns=await list(`notifications/${biz.id}`); const u={}; ns.filter(n=>!n.read).forEach(n=>u[n.id+'/read']=true);

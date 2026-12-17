@@ -5,6 +5,7 @@ import {api,uploadImage,xaf,today} from '@/lib/client';
 import {weekFrom} from '@/lib/agenda';
 import {useLang,LanguageSwitch} from '@/components/i18n';
 import PushSetup from '@/components/PushSetup';
+import EmailNotifySetup from '@/components/EmailNotifySetup';
 import OwnerBrand from '@/components/OwnerBrand';
 import Bookings from './Bookings';
 import Assistant from './Assistant';
@@ -131,7 +132,7 @@ export default function Dash(){
           {tab==='AI Assistant'&&<Assistant biz={biz} reload={load} on={integrations.ai}/>}
           {tab==='Page Analytics'&&<Analytics biz={biz}/>}
           {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={integrations.cloudinary}/>}
-          {tab==='Notifications'&&<><PushSetup/><Notifs onRead={()=>setUnread(0)}/></>}
+          {tab==='Notifications'&&<><PushSetup/><EmailNotifySetup/><Notifs onRead={()=>setUnread(0)}/></>}
           {tab==='Billing'&&<Billing b={billing} on={integrations.fapshi} reload={load}/>}
         </>}
       </div>
