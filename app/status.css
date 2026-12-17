@@ -1,0 +1,6 @@
+.status{min-height:100dvh;display:grid;place-items:center;padding:24px;background:linear-gradient(160deg,#092f32,#10564f);}
+.status-card{width:min(460px,100%);background:#fff;border-radius:22px;padding:32px 28px;box-shadow:0 24px 60px #04201f66;text-align:center;display:grid;gap:10px;justify-items:center}
+.status-card .owner-brand{margin-bottom:6px}
+.status-code{margin:0;font-size:56px;font-weight:800;letter-spacing:-.06em;color:#08786a;line-height:1}
+.status-card h1{margin:0;font-size:24px;letter-spacing:-.04em}.status-card p{margin:0;color:var(--mut)}
+.status-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:12px}
