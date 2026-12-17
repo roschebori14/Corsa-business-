@@ -35,9 +35,9 @@ test('ignores thought parts and sends the api key as a header',async()=>{
   assert.deepEqual(r.json,{reply:'final'});assert.equal(headers['x-goog-api-key'],'k');
 });
 test('uses supported stable defaults and ignores retired or latest model overrides',()=>{
-  assert.deepEqual(modelList('gemini-2.0-flash'),['gemini-3.8-flash','gemini-3.5-flash-lite']);
-  assert.deepEqual(modelList('gemini-2.5-flash'),['gemini-3.8-flash','gemini-3.5-flash-lite']);
-  assert.deepEqual(modelList('gemini-flash-latest'),['gemini-3.8-flash','gemini-3.5-flash-lite']);
-  assert.deepEqual(modelList('gemini-custom-stable'),['gemini-custom-stable','gemini-3.8-flash','gemini-3.5-flash-lite']);
+  assert.deepEqual(modelList('gemini-2.0-flash'),['gemini-3.5-flash-lite','gemini-3.8-flash']);
+  assert.deepEqual(modelList('gemini-2.5-flash'),['gemini-3.5-flash-lite','gemini-3.8-flash']);
+  assert.deepEqual(modelList('gemini-flash-latest'),['gemini-3.5-flash-lite','gemini-3.8-flash']);
+  assert.deepEqual(modelList('gemini-custom-stable'),['gemini-custom-stable','gemini-3.5-flash-lite','gemini-3.8-flash']);
   assert.equal(new Set(modelList('gemini-custom-stable')).size,3);
 });
