@@ -122,7 +122,8 @@ function ChatMessageText({text}){
   parts.push(source.slice(last));
   return <>{parts}</>;
 }
-\nfunction Chat({slug,name}){
+
+function Chat({slug,name}){
   const {t}=useLang();
   const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
   const cid=useRef(null),token=useRef(null),end=useRef(null),input=useRef(null),loaded=useRef(false);
