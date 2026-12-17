@@ -1,44 +1,53 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {ArrowRight,CalendarDays,CheckCircle2,Clock3,Eye,EyeOff,LogOut,RefreshCw,Store} from 'lucide-react';
 import {api} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-
+import './account.css';
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const terminal=status=>['cancelled','rejected'].includes(String(status||'').toLowerCase());
+function dateLabel(value,lang){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(value||'')))return value||'';const [y,m,d]=value.split('-').map(Number);return new Intl.DateTimeFormat(lang==='fr'?'fr-FR':'en-GB',{day:'numeric',month:'short',year:'numeric'}).format(new Date(y,m-1,d))}
 export default function CustomerAccount(){
-  const {t}=useLang();
-  const [customer,setCustomer]=useState(null),[bookings,setBookings]=useState([]),[mode,setMode]=useState('login');
-  const [form,setForm]=useState({name:'',email:'',phone:'',password:''}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[verifyNotice,setVerifyNotice]=useState(false);
-  async function load(){try{const r=await api('customer/me');setCustomer(r.customer);const b=await api('customer/bookings');setBookings(b.bookings||[])}catch{setCustomer(null)}}
-  useEffect(()=>{load()},[]);
-  const change=k=>e=>setForm(v=>({...v,[k]:e.target.value}));
-  async function submit(e){
-    e.preventDefault();setBusy(true);setError('');
-    try{const path=mode==='register'?'customer/register':'customer/login';const result=await api(path,'POST',form);if(result.verificationRequired){setVerifyNotice(true);return;}await load();}
-    catch(e){setError(e.message||'Unable to sign in. Please try again.')}
-    finally{setBusy(false)}
-  }
-  async function signOut(){await api('customer/logout','POST',{});setCustomer(null);setBookings([])}
-  return <main className="wrap" style={{maxWidth:900,minHeight:'75vh',paddingTop:40,paddingBottom:60}}>
-    <div className="row" style={{justifyContent:'space-between'}}><a href="/" className="mut">← CORSA Business</a><LanguageSwitch/></div>
-    <header style={{margin:'28px 0'}}><span className="market-kicker dark">{t('CUSTOMER ACCOUNT')}</span><h1 style={{margin:'8px 0'}}>{t('Your bookings, in one place.')}</h1><p className="mut">{t('Create an account to see appointments you have made with participating businesses using the same verified email address.')}</p></header>
-    {customer?<section className="card">
-      <div className="row" style={{justifyContent:'space-between',alignItems:'center',flexWrap:'wrap'}}><div><h2 style={{margin:'0 0 4px'}}>{t('Welcome,')} {customer.name}</h2><p className="mut">{customer.email}</p></div><button className="btn g" onClick={signOut}>{t('Sign out')}</button></div>
-      <h3 style={{marginTop:28}}>{t('Booking history')}</h3>
-      {bookings.length?<div style={{display:'grid',gap:12}}>{bookings.map(b=><article key={b.businessSlug+'-'+b.id} className="card" style={{padding:16}}>
-        <div className="row" style={{justifyContent:'space-between',gap:12,flexWrap:'wrap'}}><div><b>{b.serviceName||t('Appointment')}</b><p className="mut" style={{margin:'4px 0'}}><a href={'/b/'+encodeURIComponent(b.businessSlug)}>{b.businessName}</a></p></div><span className="pill">{t(b.status)}</span></div>
-        <p style={{margin:'8px 0 0'}}>{b.date} · {b.time}{b.price!=null?' · '+Number(b.price).toLocaleString()+' XAF':''}</p>{b.receiptUrl&&<p style={{margin:'10px 0 0'}}><a className="btn s g" href={b.receiptUrl} download>{t('Download receipt')}</a></p>}
-      </article>)}</div>:<p className="mut">{t('No matching bookings were found. Future bookings must use this account\'s email address.')}</p>}
-    </section>:<section className="card" style={{maxWidth:520}}>
-      <div className="row" style={{gap:8,marginBottom:20}}><button className={'btn '+(mode==='login'?'':'g')} onClick={()=>setMode('login')}>{t('Sign in')}</button><button className={'btn '+(mode==='register'?'':'g')} onClick={()=>setMode('register')}>{t('Create account')}</button></div>
-      <form onSubmit={submit}>
-        {mode==='register'&&<><label htmlFor="customer-name">{t('Full name')}</label><input id="customer-name" required maxLength={100} value={form.name} onChange={change('name')}/></>}
-        <label htmlFor="customer-email">{t('Email')}</label><input id="customer-email" type="email" autoComplete="email" required value={form.email} onChange={change('email')}/>
-        {mode==='register'&&<><label htmlFor="customer-phone">{t('Phone number')}</label><input id="customer-phone" type="tel" maxLength={40} value={form.phone} onChange={change('phone')}/></>}
-        <label htmlFor="customer-password">{t('Password')}</label><input id="customer-password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={mode==='login'?1:10} required value={form.password} onChange={change('password')}/>
-        {mode==='register'&&<p className="mut">{t('Use at least 10 characters. Keep your password private.')}</p>}
-        {verifyNotice&&<div className="card" role="status"><b>{t('Check your email to verify your account.')}</b><p className="mut">{t('We sent a verification link. You must verify the email before viewing booking history.')}</p><button type="button" className="btn g" onClick={async()=>{try{await api('customer/resend-verification','POST',{email:form.email});setError(t('If the account is awaiting verification, a new link has been sent.'))}catch(e){setError(e.message)}}}>{t('Resend verification link')}</button></div>}
-        {error&&<p className="err" role="alert">{error}</p>}
-        <button className="btn" type="submit" disabled={busy} style={{marginTop:12}}>{busy?t('Please wait…'):mode==='register'?t('Create customer account'):t('Sign in')}</button>
-      </form>
-    </section>}
-  </main>;
+ const {lang,t}=useLang();
+ const [customer,setCustomer]=useState(null),[bookings,setBookings]=useState([]),[mode,setMode]=useState('login'),[filter,setFilter]=useState('upcoming');
+ const [form,setForm]=useState({name:'',email:'',phone:'',password:''}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[verifyNotice,setVerifyNotice]=useState(false),[showPassword,setShowPassword]=useState(false),[refreshing,setRefreshing]=useState(false);
+ const load=useCallback(async()=>{try{const r=await api('customer/me');const b=await api('customer/bookings');setCustomer(r.customer);setBookings(b.bookings||[]);setError('');return true}catch(e){if(e.message==='Unauthorized'){setCustomer(null);setBookings([]);return false}setError(e.message||t('Unable to load your account. Please try again.'));return false}finally{setLoading(false);setRefreshing(false)}},[t]);
+ useEffect(()=>{load()},[load]);
+ const change=key=>e=>setForm(v=>({...v,[key]:e.target.value}));
+ const counts=useMemo(()=>{const now=today();return{upcoming:bookings.filter(b=>!terminal(b.status)&&String(b.date)>=now),past:bookings.filter(b=>terminal(b.status)||String(b.date)<now)}},[bookings]);
+ const visibleBookings=filter==='upcoming'?counts.upcoming:filter==='past'?counts.past:bookings;
+ async function submit(e){e.preventDefault();if(busy)return;setBusy(true);setError('');setNotice('');try{if(mode==='register'){const result=await api('customer/register','POST',form);if(result.verificationRequired){setVerifyNotice(true);setNotice(result.emailSent?t('We sent a verification link. Check your inbox to activate your account.'):t('Your account is saved. Email delivery is not available right now. Contact support for help verifying your account.'));return}await load()}else{await api('customer/login','POST',{email:form.email,password:form.password});await load()}}catch(e){setError(e.message||t('Unable to continue. Please try again.'))}finally{setBusy(false)}}
+ async function resendVerification(){setBusy(true);setError('');setNotice('');try{await api('customer/resend-verification','POST',{email:form.email});setNotice(t('If your account is awaiting verification, a new link has been sent.'))}catch(e){setError(e.message||t('Unable to resend the link. Please try again.'))}finally{setBusy(false)}}
+ async function signOut(){setBusy(true);setError('');try{await api('customer/logout','POST',{});setCustomer(null);setBookings([]);setForm(v=>({...v,password:''}));setMode('login')}catch(e){setError(e.message||t('Unable to sign out. Please try again.'))}finally{setBusy(false)}}
+ async function refresh(){setRefreshing(true);await load()}
+ return <main className="customer-page"><div className="customer-shell">
+  <nav className="customer-nav"><a href="/" className="customer-brand"><span className="customer-brand-mark">C</span><span>CORSA <small>BUSINESS</small></span></a><LanguageSwitch/></nav>
+  {loading?<section className="customer-loading" aria-live="polite"><span className="customer-spinner"/><p>{t('Loading your account…')}</p></section>:customer?
+   <div className="customer-dashboard">
+    <section className="customer-welcome"><div><span className="customer-eyebrow">{t('CUSTOMER ACCOUNT')}</span><h1>{t('Welcome,')} {customer.name}</h1><p>{t('Your appointments, organized in one place.')}</p><span className="customer-email"><CheckCircle2 size={15}/>{customer.email}</span></div><div className="customer-actions"><button className="customer-btn secondary" onClick={refresh} disabled={refreshing}><RefreshCw size={16} className={refreshing?'spin':''}/>{t('Refresh')}</button><button className="customer-btn secondary" onClick={signOut} disabled={busy}><LogOut size={16}/>{t('Sign out')}</button></div></section>
+    <section className="customer-stats" aria-label={t('Booking summary')}><article><span>{t('Upcoming')}</span><b>{counts.upcoming.length}</b><small>{t('Appointments ahead')}</small></article><article><span>{t('Past bookings')}</span><b>{counts.past.length}</b><small>{t('Previous appointments')}</small></article><article><span>{t('All bookings')}</span><b>{bookings.length}</b><small>{t('Across participating businesses')}</small></article></section>
+    <section className="customer-bookings"><div className="customer-section-head"><div><span className="customer-eyebrow">{t('YOUR ACTIVITY')}</span><h2>{t('Booking history')}</h2><p>{t('View and keep track of appointments made with participating businesses.')}</p></div><a href="/" className="customer-browse"><Store size={17}/>{t('Explore businesses')}<ArrowRight size={16}/></a></div>
+     <div className="customer-filters" role="tablist" aria-label={t('Filter bookings')}>{[['upcoming',t('Upcoming')],['past',t('Past')],['all',t('All')]].map(([value,label])=><button key={value} type="button" role="tab" aria-selected={filter===value} className={filter===value?'active':''} onClick={()=>setFilter(value)}>{label}</button>)}</div>
+     {error&&<p className="customer-error" role="alert">{error}</p>}
+     {visibleBookings.length?<div className="customer-booking-list">{visibleBookings.map(b=><article key={b.businessSlug+'-'+b.id} className="customer-booking"><div className="customer-date"><CalendarDays size={18}/><b>{dateLabel(b.date,lang)}</b></div><div className="customer-booking-main"><h3>{b.serviceName||t('Appointment')}</h3><a href={'/b/'+encodeURIComponent(b.businessSlug)}>{b.businessName}<ArrowRight size={13}/></a><div className="customer-booking-meta"><span><Clock3 size={14}/>{b.time}</span>{b.price!=null&&<span>{Number(b.price).toLocaleString(lang==='fr'?'fr-FR':'en-US')} XAF</span>}</div></div><div className="customer-booking-side"><span className={'customer-status '+String(b.status||'').toLowerCase()}>{t(String(b.status||'Pending').replace(/^\w/,c=>c.toUpperCase()))}</span>{b.receiptUrl&&<a className="customer-receipt" href={b.receiptUrl} download>{t('Download receipt')}</a>}</div></article>)}</div>:<div className="customer-empty"><span><CalendarDays size={24}/></span><h3>{t(filter==='upcoming'?'No upcoming appointments':filter==='past'?'No past appointments':'No bookings yet')}</h3><p>{t(filter==='upcoming'?'When you book with a participating business, your upcoming appointment will appear here.':'Explore local businesses and book a service. Your appointments will be collected here.')}</p><a href="/" className="customer-btn primary">{t('Explore businesses')}<ArrowRight size={16}/></a></div>}
+    </section>
+   </div>
+   :
+   <div className="customer-auth-layout"><section className="customer-intro"><span className="customer-eyebrow">{t('YOUR CORSA ACCOUNT')}</span><h1>{t('Your bookings, in one place.')}</h1><p>{t('Create an account to see appointments you have made with participating businesses using the same verified email address.')}</p><div className="customer-benefits"><span><CheckCircle2 size={17}/>{t('Keep your appointments together')}</span><span><CheckCircle2 size={17}/>{t('Access booking receipts')}</span><span><CheckCircle2 size={17}/>{t('Use one account across businesses')}</span></div></section>
+    <section className="customer-auth-card"><div className="customer-auth-tabs"><button className={mode==='login'?'active':''} onClick={()=>{setMode('login');setError('');setNotice('');setVerifyNotice(false)}}>{t('Sign in')}</button><button className={mode==='register'?'active':''} onClick={()=>{setMode('register');setError('');setNotice('');setVerifyNotice(false)}}>{t('Create account')}</button></div>
+     {verifyNotice?<div className="customer-verify-state"><span><CheckCircle2 size={27}/></span><h2>{t('Check your email')}</h2><p>{notice}</p><button className="customer-btn primary" type="button" onClick={resendVerification} disabled={busy}>{t('Resend verification link')}</button><button className="customer-text-button" type="button" onClick={()=>{setVerifyNotice(false);setMode('login');setNotice('');setError('')}}>{t('Back to sign in')}</button></div>:<>
+      <div className="customer-auth-heading"><h2>{t(mode==='login'?'Welcome back':'Create your free account')}</h2><p>{t(mode==='login'?'Sign in to view your appointments.':'Use the email address you provide when booking.')}</p></div>
+      <form className="customer-form" onSubmit={submit}>{mode==='register'&&<label>{t('Full name')}<input autoComplete="name" maxLength={100} required value={form.name} onChange={change('name')} placeholder={t('Your full name')}/></label>}
+       <label>{t('Email address')}<input type="email" autoComplete="email" maxLength={254} required value={form.email} onChange={change('email')} placeholder="you@example.com"/></label>
+       {mode==='register'&&<label>{t('Phone number')} <span className="customer-optional">{t('Optional')}</span><input type="tel" autoComplete="tel" maxLength={40} value={form.phone} onChange={change('phone')} placeholder="+237"/></label>}
+       <label>{t('Password')}<span className="customer-password-wrap"><input type={showPassword?'text':'password'} autoComplete={mode==='login'?'current-password':'new-password'} minLength={mode==='register'?10:1} maxLength={128} required value={form.password} onChange={change('password')} placeholder={mode==='register'?t('At least 10 characters'):'••••••••'}/><button type="button" aria-label={t(showPassword?'Hide password':'Show password')} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+       {mode==='register'&&<p className="customer-form-note">{t('Use at least 10 characters. Keep your password private.')}</p>}
+       {error&&<p className="customer-error" role="alert">{error}</p>}{notice&&<p className="customer-notice" role="status">{notice}</p>}
+       <button className="customer-btn primary full" type="submit" disabled={busy}>{busy?t('Please wait…'):mode==='register'?t('Create customer account'):t('Sign in')}<ArrowRight size={17}/></button>
+      </form>{mode==='login'&&<p className="customer-auth-foot">{t('New to CORSA?')} <button type="button" onClick={()=>{setMode('register');setError('')}}>{t('Create an account')}</button></p>}
+     </>}
+    </section>
+   </div>}
+  <footer className="customer-footer"><span>© {new Date().getFullYear()} CORSA Business</span><a href="/">{t('Back to directory')}</a></footer>
+ </div></main>;
 }

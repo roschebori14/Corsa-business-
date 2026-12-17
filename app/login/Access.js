@@ -42,17 +42,14 @@ export default function Access({register}) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const title = useRef(null);
-  const steps = ['Business profile','Contact details','AI assistant','Customer replies','Review & account'];
+  const steps = ['Business details','Contact & account'];
   const last = step === steps.length-1;
   const questions = starterQuestions[lang];
   const field = key => ({value:form[key]||'', onChange:e=>setForm({...form,[key]:e.target.value})});
-  const headings = ['Tell us about your business','How can customers reach you?','Set up your AI assistant','Write three quick replies','Review your application'];
+  const headings = ['Let’s start with your business','Create your owner account'];
   const hints = [
-    'Start with the details customers will see on your public page.',
-    'Share your business contact details and the name of the person in charge.',
-    'Give your assistant the facts it needs to answer customers. Leave out private information.',
-    'Write exactly what customers should hear. You can edit these answers later in AI Assistant.',
-    'Check your details, then create your owner account. Your page stays private until CORSA approves it.'
+    'Tell us what your business is and what it offers. You can add a logo and improve the details later.',
+    'Add the best way to reach you and create the account you will use to manage your business.'
   ];
   useEffect(()=>{
     if (!file) return;
@@ -100,7 +97,7 @@ export default function Access({register}) {
     if (busy) return;
     setError(''); setNotice('');
     if (register && !last) {
-      if (!file) return setError(t('Add your business logo to continue.'));
+      
       for (const input of e.currentTarget.querySelectorAll('[required]')) {
         if (!input.value.trim()) {
           input.focus();
@@ -117,11 +114,11 @@ export default function Access({register}) {
         location.assign(result.role==='super'?'/super':'/dashboard');
         return;
       }
-      const logo = uploaded || await uploadImage(file);
+      const logo = uploaded || (file ? await uploadImage(file) : '');
       setUploaded(logo);
-      const {info,rules,style,answer0,answer1,answer2,...business} = form;
+      const business = form;
       const result = await api('auth/register','POST',{
-        ...business,email,password,logo,assistant:{info,rules,style,locale:lang,answers:[answer0,answer1,answer2]}
+        ...business,email,password,logo
       });
       setPassword('');
       setDone(result);
@@ -167,36 +164,24 @@ export default function Access({register}) {
             <label className="access-upload">
               <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" onChange={chooseFile}/>
               {preview?<img alt="" src={preview}/>:<span><ImagePlus size={23}/></span>}
-              <div>{t(file?'Change logo':'Upload business logo')}<small>{t('JPG, PNG or WebP up to 5 MB')}</small></div>
+              <div>{t(file?'Change logo':'Add a business logo')} <small>{t('Optional · JPG, PNG or WebP up to 5 MB')}</small></div>
             </label>
             <label>{t('Business name')}<input required maxLength={100} autoComplete="organization" {...field('businessName')} placeholder={t('e.g. Studio Lumière')}/></label>
             <label>{t('Category')}<select required {...field('category')}><option value="">{t('Choose category')}</option>{categories.map(c=><option key={c} value={c}>{t(c)}</option>)}</select></label>
-            <label>{t('Business description')}<textarea required maxLength={1500} {...field('description')} placeholder={t('What do you offer and who do you serve?')}/></label>
+            <label>{t('Business description')}<textarea required maxLength={1500} {...field('description')} placeholder={t('Briefly describe your products or services and who you serve.')}/></label>
           </>}
           {register && step===1 && <>
-            <label>{t('Owner / contact person')}<input required maxLength={160} autoComplete="name" {...field('ownerName')}/></label>
+            <label>{t('Owner / contact person')}<input required maxLength={160} autoComplete="name" {...field('ownerName')} placeholder={t('Your full name')}/></label>
             <label>{t('Business phone')}<input required type="tel" maxLength={40} placeholder="+237 …" autoComplete="tel" {...field('phone')}/></label>
             <label>{t('Full address')}<input required maxLength={240} autoComplete="street-address" placeholder={t('Street, area and city')} {...field('address')}/></label>
-            <label>{t('Website (optional)')}<input type="url" maxLength={200} placeholder="https://" {...field('website')}/></label>
             <div className="grid">
+              <label>{t('Website (optional)')}<input type="url" maxLength={200} placeholder="https://" {...field('website')}/></label>
               <label>Instagram {t('(optional)')}<input maxLength={200} {...field('instagram')}/></label>
               <label>Facebook {t('(optional)')}<input maxLength={200} {...field('facebook')}/></label>
             </div>
+            <Credentials {...{register,email,setEmail,password,setPassword}}/>
           </>}
-          {register && step===2 && <>
-            <label>{t('Tone of voice')}<select {...field('style')}>{tones.map(style=><option key={style} value={style}>{t(style)}</option>)}</select></label>
-            <label>{t('What else should your assistant know?')}<textarea required maxLength={6000} {...field('info')} placeholder={t('Include directions, special services or access information.')}/></label>
-            <label>{t('Booking and cancellation policy')}<textarea required maxLength={3000} {...field('rules')} placeholder={t('How can customers reschedule? Is there a cancellation deadline?')}/></label>
-          </>}
-          {register && step===3 && questions.map((q,i)=><label key={i}>{q}
-            <textarea required maxLength={1500} {...field('answer'+i)} placeholder={t('Your reply to the customer')}/>
-          </label>)}
-          {register && last && <div className="access-review">
-            {[form.businessName,form.phone,form.style,'3 / 3'].map((value,i)=><button key={i} type="button" onClick={()=>goTo(i)}>
-              <span>{t(steps[i])}<strong>{i===2?t(value):value}</strong></span>{t('Edit')}
-            </button>)}
-          </div>}
-          {(!register || last)&&<Credentials {...{register,email,setEmail,password,setPassword}}/>}
+          {!register&&<Credentials {...{register,email,setEmail,password,setPassword}}/>}
           {!register&&<div className="access-help">
             <button type="button" onClick={()=>help('forgot-password')}>{t('Forgot password?')}</button>
             <button type="button" onClick={()=>help('resend-verification')}>{t('Resend verification')}</button>
@@ -208,7 +193,7 @@ export default function Access({register}) {
           {register&&step>0&&<button className="btn g" type="button" disabled={busy} onClick={()=>goTo(step-1)}><ArrowLeft size={17}/>{t('Back')}</button>}
           <button className="btn" type="submit" disabled={busy}>{t(busy?'Please wait…':!register?'Sign in':last?'Submit for approval':'Continue')}<ArrowRight size={18}/></button>
         </footer>
-        {register&&last&&<small><ShieldCheck size={16}/>{t('Only share information your assistant can give to customers.')}</small>}
+        {register&&last&&<small><ShieldCheck size={16}/>{t('Your application will be reviewed before your business page goes public. You can configure your assistant later.')}</small>}
       </form>}
     </section>
   </main>;
