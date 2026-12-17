@@ -85,7 +85,7 @@ async function backfillDirectory(){
   }finally{await del('directoryMeta/backfillLock').catch(()=>{})}
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
-const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',onlinePayments:!!b.paymentGateway?.enabled,
+const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:b.website||'',socials:b.socials||{},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',paymentMethods:b.paymentMethods||{},onlinePayments:!!b.paymentGateway?.enabled,
   open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
@@ -115,6 +115,11 @@ R('POST','auth/register',null,async({body,ip})=>{
   const platformSettings=(await get('platformSettings'))||{};if(platformSettings.publicRegistration===false)return ERR('New business applications are temporarily closed.',403);
   const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||''),businessName=String(body.businessName||'').trim(),category=String(body.category||'').trim();
   const ai=initialAssistant(body.assistant);
+  const paymentMethods=body.paymentMethods&&typeof body.paymentMethods==='object'?body.paymentMethods:{};
+  const cleanMethod=key=>{const x=paymentMethods[key]||{};if(!x.enabled)return {enabled:false,number:'',accountName:''};return {enabled:true,number:String(x.number||'').trim().slice(0,24),accountName:String(x.accountName||'').trim().slice(0,100)}};
+  const momo=cleanMethod('momo'),orange=cleanMethod('orange');
+  if(!momo.enabled&&!orange.enabled)return ERR('Enable at least one customer payment method.');
+  for(const method of [momo,orange])if(method.enabled&&(!/^[+0-9 ()-]{7,24}$/.test(method.number)||method.number.replace(/\D/g,'').length<7||!method.accountName))return ERR('Enter a valid payment number and account holder name for each enabled method.');
   if(!ai)return ERR('Complete the business knowledge, booking rules and three customer replies.');
   if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
   if(category.length>100||String(body.ownerName).length>160||businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
@@ -122,7 +127,7 @@ R('POST','auth/register',null,async({body,ip})=>{
   if(await get(`userByEmail/${emailKey(email)}`))return ERR('Email already registered',409);
   let slug=slugify(businessName); if(await get(`slugs/${slug}`))slug+='-'+Math.random().toString(36).slice(2,6);
   const uid=newId(),bid=newId();
-  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai};
+  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),logo:String(body.logo||''),website:String(body.website||'').slice(0,200),socials:{instagram:String(body.instagram||'').slice(0,200),facebook:String(body.facebook||'').slice(0,200)},paymentMethods:{momo,orange},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:!emailReady(),createdAt:Date.now()});
   await set(`userByEmail/${emailKey(email)}`,uid); await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
@@ -513,7 +518,13 @@ owner('GET','stats',async({biz})=>{
     unreadMessages:cv.filter(x=>x.unread>0).length,needsAttention:cv.filter(x=>x.needsAttention).length});
 });
 owner('PUT','biz',async({biz,body,user})=>{
-  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','notifyEmail','notifyDigest','notifyClientEmails','ai','timezoneOffsetMin'];
+  const ok=['name','logo','cover','description','category','address','phone','email','hours','breaks','closedDates','slotStep','autoApprove','policies','paymentInfo','paymentMethods','notifyEmail','notifyDigest','notifyClientEmails','ai','timezoneOffsetMin'];
+  if('paymentMethods' in body){
+    const pm=body.paymentMethods&&typeof body.paymentMethods==='object'?body.paymentMethods:{},clean={};
+    for(const key of ['momo','orange']){const x=pm[key]||{};clean[key]=x.enabled?{enabled:true,number:String(x.number||'').trim(),accountName:String(x.accountName||'').trim()}:{enabled:false,number:'',accountName:''};if(clean[key].enabled&&(!/^[+0-9 ()-]{7,24}$/.test(clean[key].number)||clean[key].number.replace(/\D/g,'').length<7||!clean[key].accountName||clean[key].accountName.length>100))return ERR('Enter a valid payment number and account holder name.');}
+    if(!clean.momo.enabled&&!clean.orange.enabled)return ERR('Keep at least one customer payment method enabled.');
+    body.paymentMethods=clean;
+  }
   if('slotStep' in body&&![5,10,15,20,30,60].includes(Number(body.slotStep)))return ERR('Slot interval must be 5, 10, 15, 20, 30 or 60 minutes.');
   if('timezoneOffsetMin' in body&&(!Number.isInteger(Number(body.timezoneOffsetMin))||Number(body.timezoneOffsetMin)<-720||Number(body.timezoneOffsetMin)>840))return ERR('Timezone offset must be between -720 and 840 minutes.');
   if('hours' in body){for(const [day,h] of Object.entries(body.hours||{})){if(!['mon','tue','wed','thu','fri','sat','sun'].includes(day)||(!h.closed&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.open||'')||!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.close||'')||h.open>=h.close)))return ERR('Check the opening and closing hours.');}}
