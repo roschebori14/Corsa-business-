@@ -3,7 +3,7 @@ import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink} from 'lucide-react';
+import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink,Trash2} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
@@ -143,6 +143,21 @@ function Chat({slug,name}){
     load();return()=>{live=false};
   },[open,slug]);
   useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth',block:'end'})},[ms,busy]);
+  function clearConversation(){
+    if(busy)return;
+    const confirmed=window.confirm(t('Clear this conversation on this device? Previous messages will remain in the business inbox.'));
+    if(!confirmed)return;
+    try{
+      localStorage.removeItem('chat_'+slug);
+      localStorage.removeItem('chat_token_'+slug);
+    }catch{}
+    cid.current=null;
+    token.current=null;
+    loaded.current=true;
+    setMs([]);
+    setDraft('');
+    setError('');
+  }
   async function send(textOverride){
     const message=String(textOverride??draft).trim();if(!message||busy)return;
     setDraft('');setError('');setBusy(true);
@@ -175,7 +190,10 @@ function Chat({slug,name}){
       <header className="corsa-chat-header">
         <div className="corsa-chat-avatar"><Sparkles size={19}/></div>
         <div className="corsa-chat-heading"><strong>{name||t('Business assistant')}</strong><span><i/> {t('Online · ready to help')}</span></div>
-        <button className="corsa-chat-close" type="button" onClick={()=>setOpen(false)} aria-label={t('Close chat')}><X size={20}/></button>
+        <div className="corsa-chat-header-actions">
+          <button className="corsa-chat-clear" type="button" onClick={clearConversation} disabled={busy||(!ms.length&&!cid.current)} aria-label={t('Clear conversation')} title={t('Clear conversation')}><Trash2 size={17}/></button>
+          <button className="corsa-chat-close" type="button" onClick={()=>setOpen(false)} aria-label={t('Close chat')}><X size={20}/></button>
+        </div>
       </header>
       <div className="corsa-chat-messages" aria-live="polite" aria-relevant="additions text">
         <div className="corsa-chat-welcome"><div className="corsa-chat-welcome-icon"><Sparkles size={18}/></div><strong>{t('How can we help?')}</strong><p>{t('Ask about services, prices, opening hours or appointments.')}</p></div>
