@@ -34,6 +34,8 @@ test('ignores thought parts and sends the api key as a header',async()=>{
   const r=await callGemini({...base,models:['a'],fetchImpl:f});
   assert.deepEqual(r.json,{reply:'final'});assert.equal(headers['x-goog-api-key'],'k');
 });
-test('model list keeps the configured model first without duplicates',()=>{
-  const l=modelList('gemini-flash-latest');assert.equal(l[0],'gemini-flash-latest');assert.equal(new Set(l).size,l.length);
+test('pinned model goes first, -latest aliases never go first, no duplicates',()=>{
+  assert.equal(modelList('gemini-2.0-flash')[0],'gemini-2.0-flash');
+  const l=modelList('gemini-flash-latest');assert.equal(l[0],'gemini-2.5-flash');assert.equal(new Set(l).size,l.length);
+  const m=modelList('gemini-custom-latest');assert.equal(m[m.length-1],'gemini-custom-latest');
 });
