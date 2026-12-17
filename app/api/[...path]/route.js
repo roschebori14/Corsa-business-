@@ -445,8 +445,8 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
       if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
     }else{
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
-    const asksForAnotherBooking=/\\b(another|additional|one more|new appointment|second appointment|autre rendez-vous|un autre rendez-vous)\\b/i.test(text);
-    if(conv.bookingId&&/\\b(book|booking|reserve|reservation|appointment|rendez-?vous|réserver|réservation|rdv)\\b/i.test(text)&&!asksForAnotherBooking){
+    const asksForAnotherBooking=/\b(another|additional|one more|new appointment|second appointment|autre rendez-vous|un autre rendez-vous)\b/i.test(text);
+    if(conv.bookingId&&/\b(book|booking|reserve|reservation|appointment|rendez-?vous|réserver|réservation|rdv)\b/i.test(text)&&!asksForAnotherBooking){
       const existing=await get(`bookings/${b.id}/${conv.bookingId}`);
       if(existing){
         reply=`This conversation already has a booking: ${existing.serviceName} on ${existing.date} at ${existing.time}. Reference: ${existing.id.slice(-6).toUpperCase()}.`;
