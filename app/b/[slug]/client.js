@@ -100,7 +100,7 @@ function Book({b,slug}){
 function ChatMessageText({text}){
   const [copied,setCopied]=useState('');
   const source=String(text||'');
-  const pattern=/(https?:\\/\\/[^\\s<>"']+|\\/api\\/public\\/[^\\s<>"']+)/g;
+  const pattern=/(https?:\/\/[^\s<>"']+|\/api\/public\/[^\s<>"']+)/g;
   const parts=[];let last=0,match,index=0;
   while((match=pattern.exec(source))){
     let raw=match[0],url=raw;
