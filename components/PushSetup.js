@@ -10,7 +10,8 @@ export default function PushSetup(){
   const {t}=useLang();
   const [status,setStatus]=useState({configured:false,subscriptions:0}),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   async function refresh(){try{const r=await api('push/status');setStatus(r)}catch{}}
-  useEffect(()=>{refresh()},[]);
+  const [iosHint,setIosHint]=useState(false);
+  useEffect(()=>{refresh();const ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone;setIosHint(ios&&!standalone)},[]);
   async function enable(){
     setBusy(true);setMessage('');
     try{
@@ -41,6 +42,7 @@ export default function PushSetup(){
     </div>
     {!status.configured&&<p className="mut" role="status">{t('VAPID keys still need to be configured in the deployment environment.')}</p>}
     {status.configured&&<p className="mut">{status.subscriptions||0} {t('device subscription(s) registered.')}</p>}
+    {iosHint&&<p className="mut" role="note">{t('On iPhone and iPad, alerts only work after you add CORSA to your Home Screen (Share, then Add to Home Screen) and open it from the new icon. Requires iOS 16.4 or newer.')}</p>}
     {message&&<p role="status" className="mut">{message}</p>}
   </section>;
 }
