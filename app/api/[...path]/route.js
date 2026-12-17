@@ -522,9 +522,12 @@ owner('GET','bookings',async({biz,q})=>{
   if(key)query=query.endBefore(before,key);
   // For a status search filter before limiting, so older pending requests remain reachable.
   if(status==='all')query=query.limitToLast(100);
-  const rows=Object.values((await query.get()).val()||{});
+  let raw;
+  try{raw=(await query.get()).val()}
+  catch(e){console.error('Ordered bookings query failed, using unindexed read:',e);raw=await get('bookings/'+biz.id)}
+  const rows=Object.values(raw||{}).filter(b=>b&&typeof b==='object');
   return J(rows.filter(b=>status==='all'||b.status===status)
-    .sort((a,b)=>b.createdAt-a.createdAt||(a.id<b.id?1:a.id>b.id?-1:0)).slice(0,100));
+    .sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0)||(a.id<b.id?1:a.id>b.id?-1:0)).slice(0,100));
 });
 owner('POST','bookings',async({biz,body})=>{const r=await createBooking(biz,{...body,source:'manual'});if(!r.ok)return ERR(r.error,409);if(biz.notifyClientEmails!==false)await emailCustomer(biz,r.booking,'created').catch(e=>console.error('Customer booking email failed:',e));return J(r)});
 owner('POST','bookings/:id/status',async({biz,p,body})=>{
