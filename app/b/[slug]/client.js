@@ -3,7 +3,7 @@ import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {Download,CircleCheck,Clock} from 'lucide-react';
+import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
