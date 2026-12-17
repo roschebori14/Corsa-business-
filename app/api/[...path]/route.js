@@ -522,7 +522,6 @@ owner('PUT','biz',async({biz,body,user})=>{
   if('paymentMethods' in body){
     const pm=body.paymentMethods&&typeof body.paymentMethods==='object'?body.paymentMethods:{},clean={};
     for(const key of ['momo','orange']){const x=pm[key]||{};clean[key]=x.enabled?{enabled:true,number:String(x.number||'').trim(),accountName:String(x.accountName||'').trim()}:{enabled:false,number:'',accountName:''};if(clean[key].enabled&&(!/^[+0-9 ()-]{7,24}$/.test(clean[key].number)||clean[key].number.replace(/\D/g,'').length<7||!clean[key].accountName||clean[key].accountName.length>100))return ERR('Enter a valid payment number and account holder name.');}
-    if(!clean.momo.enabled&&!clean.orange.enabled)return ERR('Keep at least one customer payment method enabled.');
     body.paymentMethods=clean;
   }
   if('slotStep' in body&&![5,10,15,20,30,60].includes(Number(body.slotStep)))return ERR('Slot interval must be 5, 10, 15, 20, 30 or 60 minutes.');
