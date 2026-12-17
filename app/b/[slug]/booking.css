@@ -64,3 +64,10 @@
 .corsa-chat-link-copy{border:1px solid #cfe4e1;border-radius:8px;padding:6px 9px;background:#fff;color:#315b58;cursor:pointer}
 .corsa-chat-link-copy:hover{background:#e9f6f3}
 @media(max-width:560px){.corsa-chat-link-card{align-items:stretch}.corsa-chat-link-open,.corsa-chat-link-copy{min-height:34px}}
+
+.corsa-chat-header-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
+.corsa-chat-header-actions .corsa-chat-close{margin-left:0}
+.corsa-chat-clear{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:#dcece9;cursor:pointer;transition:background .16s ease,color .16s ease}
+.corsa-chat-clear:hover:not(:disabled){background:#ffffff1c;color:#fff}
+.corsa-chat-clear:disabled{opacity:.35;cursor:not-allowed}
+.corsa-chat-clear:focus-visible,.corsa-chat-close:focus-visible{outline:2px solid #fff;outline-offset:2px}
