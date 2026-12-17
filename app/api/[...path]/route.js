@@ -422,7 +422,7 @@ R('GET','public/:slug/chat',null,async({p,q})=>{
   const b=await bizBySlug(p.slug),c=q.get('conv'),token=q.get('token'); if(!b||!c||!token)return J({messages:[]});
   const conv=await get(`conversations/${b.id}/${c}`),tokenHash=crypto.createHash('sha256').update(token).digest('hex');
   if(!conv?.tokenHash||conv.tokenHash!==tokenHash)return ERR('Conversation not found',404);
-  return J({messages:(await list(`messages/${b.id}/${c}`)).sort((x,y)=>x.at-y.at).map(m=>({from:m.from,text:m.text,at:m.at}))});
+  return J({messages:(await list(`messages/${b.id}/${c}`)).sort((x,y)=>x.at-y.at).map(m=>({from:m.from,text:m.text,at:m.at,responseMs:m.responseMs,fast:m.fast}))});
 });
 R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   const requestStarted=Date.now();
@@ -436,7 +436,7 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
   const add=(from,t,extra={})=>{const id=newId();return set(`messages/${b.id}/${cid}/${id}`,{id,from,text:t,at:Date.now(),...extra})};
   await add('customer',text);
   conv={...conv,updatedAt:Date.now(),unread:(conv.unread||0)+1,lastText:text};
-  let reply=null;
+  let reply=null,fastReply=false;
   if(conv.mode==='human'||b.ai?.enabled===false||!isActive(b)){
     if(!conv.needsAttention)await notify(b,'message',`New message from ${conv.customerName}`,text); conv.needsAttention=true;
   }else{
@@ -445,12 +445,12 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
       if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
     }else{
     const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
-    const out=await runAssistant(b,services,hist,text); reply=out.reply; const responseMs=Date.now()-requestStarted; await add('ai',reply,{responseMs,fast:!!out.fast});
+    const out=await runAssistant(b,services,hist,text); reply=out.reply; fastReply=!!out.fast; const responseMs=Date.now()-requestStarted; await add('ai',reply,{responseMs,fast:!!out.fast});
     if(out.escalate){conv.needsAttention=true;await notify(b,'escalation',`AI needs help: ${conv.customerName}`,`${out.escalate} — "${text}"`)}
     else await notify(b,'message',`New chat from ${conv.customerName}`,text);
     }
   }
-  await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply,responseMs:reply?Date.now()-requestStarted:null});
+  await set(`conversations/${b.id}/${cid}`,conv); return J({convId:cid,convToken:token,reply,responseMs:reply?Date.now()-requestStarted:null,fast:fastReply});
 });
 
 // ---------- owner
