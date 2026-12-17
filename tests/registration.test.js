@@ -36,7 +36,16 @@ it('saves editable FAQs and handles exact customer questions without a model cal
   expect(await runAssistant(biz,[],[],' HOW can I pay ?')).toEqual({manual:true,reply:'Cash only.'});
 });
 
-it('rejects registration without at least one valid customer payment method', async () => {\n  const result=await call(routes,'POST','auth/register',{body:{...business,paymentMethods:{momo:{enabled:false},orange:{enabled:false}},assistant}});\n  expect(result.status).toBe(400);expect(await list('businesses')).toHaveLength(0);\n});\n\nit('stores configured customer payment methods on the business', async()=>{\n  await register(assistant);const [biz]=await list('businesses');expect(biz.paymentMethods.momo).toEqual({enabled:true,number:'+237 677123456',accountName:'Jo'});expect(biz.paymentMethods.orange.enabled).toBe(false);\n});\n\nit('stores French starter questions for French applications', async () => {
+it('rejects registration without at least one valid customer payment method', async () => {
+  const result=await call(routes,'POST','auth/register',{body:{...business,paymentMethods:{momo:{enabled:false},orange:{enabled:false}},assistant}});
+  expect(result.status).toBe(400);expect(await list('businesses')).toHaveLength(0);
+});
+
+it('stores configured customer payment methods on the business', async()=>{
+  await register(assistant);const [biz]=await list('businesses');expect(biz.paymentMethods.momo).toEqual({enabled:true,number:'+237 677123456',accountName:'Jo'});expect(biz.paymentMethods.orange.enabled).toBe(false);
+});
+
+it('stores French starter questions for French applications', async () => {
   await register({...assistant,locale:'fr',answers:['Oui','En espèces','Une photo']});
   const [biz] = await list('businesses');
   expect(await runAssistant(biz,[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
