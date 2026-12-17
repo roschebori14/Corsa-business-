@@ -210,8 +210,10 @@ R('POST','customer/register',null,async({body,ip})=>{
   if(!claim.committed||claim.snapshot.val()!==id)return ERR('A customer account already exists for this email. Sign in instead.',409);
   const row={id,email,name,phone,passHash:await bcrypt.hash(password,12),status:'active',emailVerified:!emailReady(),createdAt:Date.now()};
   await set('customerUsers/'+id,row);
-  const delivery=await sendActionLink(email,id,'customer-verify');await audit({email},'customer_registered',id);
-  return J({ok:true,verificationRequired:true,emailSent:!!delivery.ok});
+  const needsVerification=emailReady(),delivery=needsVerification?await sendActionLink(email,id,'customer-verify'):{ok:false};
+  if(!needsVerification)await issueCustomer(row);
+  await audit({email},'customer_registered',id);
+  return J({ok:true,verificationRequired:needsVerification,emailSent:!!delivery.ok});
 });
 R('POST','customer/resend-verification',null,async({body,ip})=>{
   if(await limited('customer-verify-resend:'+ip,5,3600000))return ERR('Too many requests. Try again later.',429);
