@@ -40,7 +40,9 @@ export default function Super(){
   },[]); // eslint-disable-line
   useEffect(()=>{if(!o)return;for(const k of need){if(!d[k]||(k==='analytics'&&d.analyticsDays!==wanted))fetchKey(k,wanted)}},[tab,o,days,d.analytics===undefined]); // eslint-disable-line
 
+  const [jobResult,setJobResult]=useState(null);
   const act=async(key,fn,refetch)=>{setBusy(key);setMsg('');try{await fn();await load();if(refetch)await fetchKey(refetch)}catch(e){setMsg(e.message)}finally{setBusy('')}};
+  const runJob=()=>act('dailyjob',async()=>{setJobResult(await api('super/run-daily-job','POST',{}))});
   const action=(id,body)=>act(id,()=>api('super/businesses/'+id,'POST',body));
   const pending=bs.filter(b=>b.status==='pending'),active=bs.filter(b=>b.status==='active'),suspended=bs.filter(b=>b.status==='suspended');
   const shown=useMemo(()=>bs.filter(b=>(status==='all'||b.status===status)&&(b.name+' '+b.email+' '+b.slug+' '+b.category+' '+b.ownerName).toLowerCase().includes(q.toLowerCase())),[bs,q,status]);
@@ -137,6 +139,12 @@ export default function Super(){
 
         {tab==='System'&&(!d.system?<Loading/>:<>
           <div className="sx-kpis four">{[['Database',d.system.db.ok?`Online · ${d.system.db.ms} ms`:'Unreachable',d.system.db.ok],['Email',d.system.emailConfigured?'Configured':'Not configured',d.system.emailConfigured],['Daily job',d.system.lastCron?`Ran ${dt(d.system.lastCron.at)}`:'No run recorded yet',!!d.system.lastCron],['Auth secret',d.system.jwtOk?'Strong':'Too short',d.system.jwtOk]].map(([k,v,ok])=><div className={'card sx-kpi '+(ok?'good':'hot')} key={k}><span>{k}</span><b className="sx-small">{v}</b></div>)}</div>
+          <section className="card" style={{marginBottom:16}}>
+            <div className="sx-card-head"><h2>Daily job</h2></div>
+            <p className="mut" style={{marginTop:0}}>Runs every day at 07:00 UTC: tomorrow's booking reminders, Monday traffic summaries and database cleanup. Run it now to test it.</p>
+            <button className="btn" disabled={busy==='dailyjob'} onClick={runJob}><Clock size={16}/> {busy==='dailyjob'?'Running…':'Run daily job now'}</button>
+            {jobResult&&<p role="status" className="ok" style={{marginTop:10}}>Done: {jobResult.sent} reminder(s) sent, {jobResult.digests} weekly summar{jobResult.digests===1?'y':'ies'} sent.{jobResult.warnings&&jobResult.warnings.length?' Warnings: '+jobResult.warnings.join(' | '):''}</p>}
+          </section>
           <div className="sx-cols"><section className="card"><div className="sx-card-head"><h2>Environment</h2></div><div className="sx-env">{Object.entries(d.system.env).map(([k,v])=><span key={k} className={v?'ok':'bad'}>{v?'✓':'✗'} {k}</span>)}</div><p className="mut">Only presence is shown. Values are never displayed.</p></section>
             <section className="card"><div className="sx-card-head"><h2>Email delivery</h2></div><button className="btn" disabled={busy==='testmail'} onClick={testEmail}><Send size={16}/>{busy==='testmail'?'Sending…':'Send a test email to me'}</button>{[['Last email error',d.system.lastEmailError],['Last API error',d.system.lastApiError],['Last AI error',d.system.lastAiError]].map(([k,v])=><div className="sx-err" key={k}><b>{k}</b>{v?<><span>{v.message||v.error||JSON.stringify(v).slice(0,260)}</span><small>{dt(v.at)}</small></>:<span className="mut">None recorded</span>}</div>)}</section></div></>)}
 
