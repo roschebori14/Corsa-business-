@@ -3,7 +3,7 @@ import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {Download,CircleCheck,Clock} from 'lucide-react';
+import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
@@ -98,16 +98,72 @@ function Book({b,slug}){
 }
 function Chat({slug,name}){
   const {t}=useLang();
-  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),cid=useRef(null),token=useRef(null),end=useRef();
-  useEffect(()=>{cid.current=localStorage.getItem('chat_'+slug);token.current=localStorage.getItem('chat_token_'+slug)},[slug]);
-  useEffect(()=>{if(!open)return;const g=()=>cid.current&&token.current&&api(`public/${slug}/chat?conv=${encodeURIComponent(cid.current)}&token=${encodeURIComponent(token.current)}`).then(r=>setMs(r.messages)).catch(()=>{});g();const i=setInterval(g,4000);return()=>clearInterval(i)},[open,slug]);
-  useEffect(()=>{end.current?.scrollIntoView()},[ms,busy]);
-  async function send(){if(!draft.trim()||busy)return;const m=draft;setDraft('');setBusy(true);setMs(x=>[...x,{from:'customer',text:m}]);
-    try{const r=await api(`public/${slug}/chat`,'POST',{message:m,convId:cid.current,token:token.current});cid.current=r.convId;token.current=r.convToken;localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken);
-      const h=await api(`public/${slug}/chat?conv=${encodeURIComponent(r.convId)}&token=${encodeURIComponent(r.convToken)}`);setMs(h.messages)}catch(e){if(String(e.message).includes('Conversation access expired')){localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug);cid.current=null;token.current=null;try{const r=await api(`public/${slug}/chat`,'POST',{message:m});cid.current=r.convId;token.current=r.convToken;localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken);const h=await api(`public/${slug}/chat?conv=${encodeURIComponent(r.convId)}&token=${encodeURIComponent(r.convToken)}`);setMs(h.messages)}catch(x){setMs(x=>[...x,{from:'ai',text:e.message}])}}else setMs(x=>[...x,{from:'ai',text:e.message}])}setBusy(false)}
-  return <div style={{position:'fixed',right:14,bottom:14,width:open?'min(360px,calc(100vw - 28px))':'auto',zIndex:9}}>
-    {open?<div className="card" style={{boxShadow:'0 8px 30px #0003'}}><div className="row" style={{justifyContent:'space-between'}}><b>💬 {name}</b><button className="btn s g" onClick={()=>setOpen(false)}>×</button></div>
-      <div className="chat">{!ms.length&&<p className="mut">{t('Hi! Ask me about services, prices or book an appointment.')}</p>}{ms.map((m,i)=><div key={i} className={'m '+m.from}>{m.text}</div>)}{busy&&<div className="m ai typing" role="status" aria-label={t('Assistant is typing')}><i/><i/><i/></div>}<div ref={end}/></div>
-      <div className="row" style={{marginTop:8,flexWrap:'nowrap'}}><input value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()} placeholder={t('Type a message…')}/><button className="btn" onClick={send}>{busy?'…':t('Send')}</button></div></div>
-    :<button className="btn" style={{borderRadius:99,padding:'12px 18px'}} onClick={()=>setOpen(true)}>💬 {t('Chat with us')}</button>}</div>;
+  const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
+  const cid=useRef(null),token=useRef(null),end=useRef(null),input=useRef(null),loaded=useRef(false);
+  useEffect(()=>{
+    try{cid.current=localStorage.getItem('chat_'+slug);token.current=localStorage.getItem('chat_token_'+slug)}catch{}
+    loaded.current=false;setMs([]);setError('');
+  },[slug]);
+  useEffect(()=>{
+    if(!open||loaded.current)return;
+    let live=true;setLoading(true);
+    const load=async()=>{
+      if(!cid.current||!token.current){loaded.current=true;setLoading(false);return}
+      try{const r=await api(`public/${slug}/chat?conv=${encodeURIComponent(cid.current)}&token=${encodeURIComponent(token.current)}`);if(live)setMs(r.messages||[])}
+      catch{if(live){try{localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug)}catch{}cid.current=null;token.current=null}}
+      finally{if(live){loaded.current=true;setLoading(false)}}
+    };
+    load();return()=>{live=false};
+  },[open,slug]);
+  useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth',block:'end'})},[ms,busy]);
+  async function send(textOverride){
+    const message=String(textOverride??draft).trim();if(!message||busy)return;
+    setDraft('');setError('');setBusy(true);
+    const localId='local-'+Date.now();
+    setMs(x=>[...x,{id:localId,from:'customer',text:message,at:Date.now()}]);
+    try{
+      const r=await api(`public/${slug}/chat`,'POST',{message,convId:cid.current,token:token.current});
+      cid.current=r.convId;token.current=r.convToken;
+      try{localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken)}catch{}
+      setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1,responseMs:r.responseMs,fast:r.fast}]);
+    }catch(e){
+      if(String(e.message||e).includes('Conversation access expired')){
+        try{localStorage.removeItem('chat_'+slug);localStorage.removeItem('chat_token_'+slug)}catch{}
+        cid.current=null;token.current=null;
+        try{
+          const r=await api(`public/${slug}/chat`,'POST',{message});
+          cid.current=r.convId;token.current=r.convToken;
+          try{localStorage.setItem('chat_'+slug,r.convId);localStorage.setItem('chat_token_'+slug,r.convToken)}catch{}
+          setMs(x=>[...x.filter(m=>m.id!==localId),{from:'customer',text:message,at:Date.now()},{from:'ai',text:r.reply||t('Your message has been sent to the business team.'),at:Date.now()+1}]);
+          return;
+        }catch(retryError){e=retryError}
+      }
+      setError(e.message||t('Message could not be sent. Please try again.'));
+      setMs(x=>x.filter(m=>m.id!==localId));
+      setDraft(message);
+    }finally{setBusy(false);input.current?.focus()}
+  }
+  return <div className="corsa-chat-root">
+    {open?<section className="corsa-chat-panel" aria-label={t('Business assistant chat')}>
+      <header className="corsa-chat-header">
+        <div className="corsa-chat-avatar"><Sparkles size={19}/></div>
+        <div className="corsa-chat-heading"><strong>{name||t('Business assistant')}</strong><span><i/> {t('Online · ready to help')}</span></div>
+        <button className="corsa-chat-close" type="button" onClick={()=>setOpen(false)} aria-label={t('Close chat')}><X size={20}/></button>
+      </header>
+      <div className="corsa-chat-messages" aria-live="polite" aria-relevant="additions text">
+        <div className="corsa-chat-welcome"><div className="corsa-chat-welcome-icon"><Sparkles size={18}/></div><strong>{t('How can we help?')}</strong><p>{t('Ask about services, prices, opening hours or appointments.')}</p></div>
+        {loading&&<div className="corsa-chat-loading">{t('Loading your conversation…')}</div>}
+        {!loading&&ms.map((m,i)=><div key={m.id||m.at||i} className={'corsa-chat-row '+(m.from==='customer'?'is-customer':'is-assistant')}><div className="corsa-chat-bubble">{m.text}</div>{m.from!=='customer'&&Number.isFinite(Number(m.responseMs))&&<small className="corsa-chat-meta">{m.fast?t('Instant answer'):t('Answered in')} {m.fast?'':(Number(m.responseMs)/1000).toFixed(1)+'s'}</small>}</div>)}
+        {busy&&<div className="corsa-chat-row is-assistant"><div className="corsa-chat-bubble corsa-chat-typing" role="status" aria-label={t('Assistant is thinking')}><i/><i/><i/></div></div>}
+        {error&&<div className="corsa-chat-error" role="alert">{error} <button type="button" onClick={()=>send(draft)}>{t('Retry')}</button></div>}
+        <div ref={end}/>
+      </div>
+      {!ms.length&&!loading&&<div className="corsa-chat-suggestions"><button type="button" onClick={()=>send(t('What services do you offer?'))}>{t('View services')}</button><button type="button" onClick={()=>send(t('What are your opening hours?'))}>{t('Opening hours')}</button><button type="button" onClick={()=>send(t('How can I book an appointment?'))}>{t('Book an appointment')}</button></div>}
+      <form className="corsa-chat-composer" onSubmit={e=>{e.preventDefault();send()}}>
+        <textarea ref={input} rows={1} maxLength={1000} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}} placeholder={t('Write your message…')} aria-label={t('Write your message')}/>
+        <button type="submit" disabled={!draft.trim()||busy} aria-label={t('Send message')}>{busy?<span className="corsa-chat-send-spinner"/>:<Send size={18}/>}</button>
+      </form>
+      <div className="corsa-chat-footnote">{t('Powered by CORSA Business')} · {t('Please do not share sensitive information')}</div>
+    </section>:<button className="corsa-chat-launcher" type="button" onClick={()=>setOpen(true)}><span><MessageCircle size={20}/></span>{t('Chat with us')}<i/></button>}
+  </div>;
 }

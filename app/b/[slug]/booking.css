@@ -7,3 +7,52 @@
 .bk-summary dt{color:#596e75;font-size:13px}.bk-summary dd{margin:0;font-weight:700;text-align:right;overflow-wrap:anywhere}
 .bk-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .bk-note{font-size:13px;margin:16px 0 0}
+
+
+/* CORSA public assistant: responsive support-chat experience */
+.corsa-chat-root{position:fixed;right:20px;bottom:20px;z-index:50;font-family:inherit}
+.corsa-chat-launcher{display:flex;align-items:center;gap:11px;padding:10px 18px 10px 10px;border:0;border-radius:999px;background:#087d73;color:#fff;font-family:inherit;font-size:14px;font-weight:700;box-shadow:0 10px 30px #073c3b35;cursor:pointer;transition:transform .18s,box-shadow .18s}
+.corsa-chat-launcher:hover{transform:translateY(-2px);box-shadow:0 14px 34px #073c3b45}
+.corsa-chat-launcher>span{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#ffffff20}
+.corsa-chat-launcher>i,.corsa-chat-heading>span i{width:8px;height:8px;border-radius:50%;background:#58d69c;display:inline-block;box-shadow:0 0 0 3px #58d69c22}
+.corsa-chat-panel{width:min(390px,calc(100vw - 28px));height:min(620px, min(78dvh,760px));display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #dce8e7;border-radius:22px;box-shadow:0 22px 70px #102d3c30;animation:corsa-chat-in .2s ease-out}
+@keyframes corsa-chat-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.corsa-chat-header{display:flex;align-items:center;gap:11px;padding:16px 17px;background:linear-gradient(120deg,#0c3547,#087d73);color:#fff;flex:none}
+.corsa-chat-avatar{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:#ffffff1c;border:1px solid #ffffff28}
+.corsa-chat-heading{display:grid;gap:5px;flex:1;min-width:0}
+.corsa-chat-heading strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.corsa-chat-heading>span{font-size:10px;color:#d2eeea;display:flex;align-items:center;gap:7px}
+.corsa-chat-heading>span i{width:7px;height:7px}
+.corsa-chat-close{width:36px;height:36px;border:0;border-radius:10px;background:#ffffff18;color:#fff;display:grid;place-items:center;cursor:pointer}
+.corsa-chat-messages{flex:1;min-height:0;overflow:auto;padding:16px 14px 10px;background:#f6f9f9;overscroll-behavior:contain}
+.corsa-chat-welcome{display:grid;justify-items:center;text-align:center;padding:8px 12px 19px;color:#183b45}
+.corsa-chat-welcome-icon{width:35px;height:35px;border-radius:12px;background:#e1f2ef;color:#087d73;display:grid;place-items:center;margin-bottom:9px}
+.corsa-chat-welcome strong{font-size:14px}
+.corsa-chat-welcome p{font-size:11px;line-height:1.6;color:#74858a;margin:5px 0 0;max-width:245px}
+.corsa-chat-loading{text-align:center;color:#829296;font-size:11px;padding:8px}
+.corsa-chat-row{display:flex;margin:9px 0}
+.corsa-chat-row.is-customer{justify-content:flex-end}
+.corsa-chat-bubble{max-width:86%;padding:11px 13px;border-radius:16px;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 2px 7px #163b3b08}
+.is-assistant .corsa-chat-bubble{background:#fff;border:1px solid #e4eceb;color:#29464b;border-bottom-left-radius:5px}
+.is-customer .corsa-chat-bubble{background:#087d73;color:#fff;border-bottom-right-radius:5px}
+.corsa-chat-typing{display:flex;align-items:center;gap:5px;width:58px}
+.corsa-chat-typing i{width:6px;height:6px;border-radius:50%;background:#8ca5a2;animation:corsa-chat-dot 1.1s infinite ease-in-out}
+.corsa-chat-typing i:nth-child(2){animation-delay:.15s}.corsa-chat-typing i:nth-child(3){animation-delay:.3s}
+@keyframes corsa-chat-dot{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+.corsa-chat-suggestions{display:flex;gap:7px;overflow:auto;padding:8px 12px;background:#f6f9f9;scrollbar-width:none}
+.corsa-chat-suggestions button{white-space:nowrap;border:1px solid #cfe4e1;border-radius:999px;background:#fff;color:#08756d;padding:7px 10px;font-size:10px;font-weight:750;cursor:pointer}
+.corsa-chat-composer{display:flex;align-items:flex-end;gap:9px;padding:11px 12px;border-top:1px solid #e8efee;background:#fff}
+.corsa-chat-composer textarea{flex:1;min-width:0;max-height:100px;min-height:42px;resize:none;border:1px solid #dce7e5;border-radius:13px;padding:11px 12px;background:#f9fbfb;color:#1d3940;font-family:inherit;font-size:12px;line-height:1.5;outline:none}
+.corsa-chat-composer textarea:focus{border-color:#61aaa2;box-shadow:0 0 0 3px #087d7312}
+.corsa-chat-composer>button{width:42px;height:42px;flex:none;display:grid;place-items:center;border:0;border-radius:13px;background:#087d73;color:#fff;cursor:pointer}
+.corsa-chat-composer>button:disabled{opacity:.45;cursor:not-allowed}
+.corsa-chat-send-spinner{width:16px;height:16px;border:2px solid #ffffff60;border-top-color:#fff;border-radius:50%;animation:corsa-chat-spin .7s linear infinite}
+@keyframes corsa-chat-spin{to{transform:rotate(360deg)}}
+.corsa-chat-error{margin:7px 0;padding:9px 11px;border-radius:10px;background:#fff0ee;color:#a33b32;font-size:10px;line-height:1.5}
+.corsa-chat-error button{border:0;background:none;color:#8d3028;text-decoration:underline;font-weight:850;cursor:pointer}
+.corsa-chat-footnote{text-align:center;padding:7px 8px 10px;color:#91a09e;font-size:9px;background:#fff}
+@media(max-width:560px){.corsa-chat-root{right:12px;bottom:12px}.corsa-chat-panel{width:calc(100vw - 24px);height:min(680px,calc(100dvh - 90px));border-radius:19px}.corsa-chat-launcher{padding:8px 15px 8px 8px}.corsa-chat-launcher>span{width:36px;height:36px}}
+@media(prefers-reduced-motion:reduce){.corsa-chat-panel{animation:none}.corsa-chat-typing i,.corsa-chat-send-spinner{animation:none}}
+
+.corsa-chat-meta{display:block;margin:4px 4px 0;color:#91a09e;font-size:9px;line-height:1.3}
+.is-customer .corsa-chat-meta{text-align:right}
