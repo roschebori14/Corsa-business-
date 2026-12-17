@@ -3,7 +3,7 @@ import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X} from 'lucide-react';
+import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
@@ -96,6 +96,33 @@ function Book({b,slug}){
     <div className="grid"><div><label>{t('Your name')}</label><input onChange={s('name')}/></div><div><label>{t('Phone')}</label><input onChange={s('phone')}/></div><div><label>{t('Email (optional)')}</label><input onChange={s('email')}/></div></div>
     {err&&<p className="err">{err}</p>}<p><button className="btn" disabled={!f.time||!f.name||!f.phone} onClick={go}>{t('Confirm booking')}</button></p></div>;
 }
+
+function ChatMessageText({text}){
+  const [copied,setCopied]=useState('');
+  const source=String(text||'');
+  const pattern=/(https?:\/\/[^\s<>"']+|\/api\/public\/[^\s<>"']+)/g;
+  const parts=[];let last=0,match,index=0;
+  while((match=pattern.exec(source))){
+    let raw=match[0],url=raw;
+    while(/[),.!?;:]$/.test(url))url=url.slice(0,-1);
+    if(!url)continue;
+    parts.push(source.slice(last,match.index));
+    const key='link-'+index++;
+    const label=/receipt/i.test(url)?'Open receipt':'Open booking details';
+    parts.push(<span className="corsa-chat-link-card" key={key}>
+      <a href={url} target="_blank" rel="noopener noreferrer" className="corsa-chat-link-open"><ExternalLink size={14}/>{label}</a>
+      <button type="button" className="corsa-chat-link-copy" onClick={async()=>{
+        try{await navigator.clipboard.writeText(new URL(url,location.origin).href);setCopied(key);setTimeout(()=>setCopied(x=>x===key?'':x),1800)}
+        catch{const field=document.createElement('textarea');field.value=new URL(url,location.origin).href;document.body.appendChild(field);field.select();try{document.execCommand('copy');setCopied(key)}finally{field.remove()}}
+      }} aria-label="Copy secure link">{copied===key?'Copied':<><Copy size={13}/>Copy link</>}</button>
+    </span>);
+    last=match.index+url.length;
+    if(raw.length>url.length){parts.push(raw.slice(url.length));last=match.index+raw.length}
+  }
+  parts.push(source.slice(last));
+  return <>{parts}</>;
+}
+
 function Chat({slug,name}){
   const {t}=useLang();
   const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
@@ -153,7 +180,7 @@ function Chat({slug,name}){
       <div className="corsa-chat-messages" aria-live="polite" aria-relevant="additions text">
         <div className="corsa-chat-welcome"><div className="corsa-chat-welcome-icon"><Sparkles size={18}/></div><strong>{t('How can we help?')}</strong><p>{t('Ask about services, prices, opening hours or appointments.')}</p></div>
         {loading&&<div className="corsa-chat-loading">{t('Loading your conversation…')}</div>}
-        {!loading&&ms.map((m,i)=><div key={m.id||m.at||i} className={'corsa-chat-row '+(m.from==='customer'?'is-customer':'is-assistant')}><div className="corsa-chat-bubble">{m.text}</div>{m.from!=='customer'&&Number.isFinite(Number(m.responseMs))&&<small className="corsa-chat-meta">{m.fast?t('Instant answer'):t('Answered in')} {m.fast?'':(Number(m.responseMs)/1000).toFixed(1)+'s'}</small>}</div>)}
+        {!loading&&ms.map((m,i)=><div key={m.id||m.at||i} className={'corsa-chat-row '+(m.from==='customer'?'is-customer':'is-assistant')}><div className="corsa-chat-bubble"><ChatMessageText text={m.text}/></div>{m.from!=='customer'&&Number.isFinite(Number(m.responseMs))&&<small className="corsa-chat-meta">{m.fast?t('Instant answer'):t('Answered in')} {m.fast?'':(Number(m.responseMs)/1000).toFixed(1)+'s'}</small>}</div>)}
         {busy&&<div className="corsa-chat-row is-assistant"><div className="corsa-chat-bubble corsa-chat-typing" role="status" aria-label={t('Assistant is thinking')}><i/><i/><i/></div></div>}
         {error&&<div className="corsa-chat-error" role="alert">{error} <button type="button" onClick={()=>send(draft)}>{t('Retry')}</button></div>}
         <div ref={end}/>
