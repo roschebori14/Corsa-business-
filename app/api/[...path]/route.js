@@ -719,6 +719,78 @@ sup('POST','super/settings',async({body,user})=>{
  if(typeof body.supportEmail==='string'&&body.supportEmail.length<=160)next.supportEmail=body.supportEmail;
  await set('platformSettings',next);await audit(user,'platform_settings_updated',JSON.stringify(next));return J(next);
 });
+
+// ---------- super admin: growth analytics, announcements, system status
+const dayKeyOf=ms=>new Date(ms).toISOString().slice(0,10);
+const inNextDays=(t,n)=>Number(t)>Date.now()&&Number(t)<Date.now()+n*DAY;
+async function inChunks(items,size,fn){const out=[];for(let i=0;i<items.length;i+=size)out.push(...await Promise.all(items.slice(i,i+size).map(fn)));return out}
+sup('GET','super/analytics',async({q})=>{
+  const days=[7,30,90].includes(Number(q.get('days')))?Number(q.get('days')):30,now=Date.now(),since=now-days*DAY;
+  const keys=[];for(let i=days-1;i>=0;i--)keys.push(dayKeyOf(now-i*DAY));
+  const idx=Object.fromEntries(keys.map((k,i)=>[k,i])),series=keys.map(date=>({date,signups:0,bookings:0,revenue:0,views:0}));
+  const [bs,pays,settings]=await Promise.all([list('businesses'),list('payments'),get('platformSettings')]);
+  for(const b of bs){const k=dayKeyOf(b.createdAt||0);if((b.createdAt||0)>=since&&k in idx)series[idx[k]].signups++}
+  let revenue=0;
+  for(const pay of pays){if(pay.status!=='SUCCESSFUL')continue;const at=pay.paidAt||pay.createdAt||0,k=dayKeyOf(at);if(at>=since&&k in idx){series[idx[k]].revenue+=Number(pay.amount)||0;revenue+=Number(pay.amount)||0}}
+  const stats=await inChunks(bs,20,async b=>{
+    let bookings=0,views=0;
+    try{
+      const rows=Object.values((await db().ref('bookings/'+b.id).orderByChild('createdAt').startAt(since).get()).val()||{});
+      for(const r of rows){if(!r||['cancelled','rejected'].includes(r.status))continue;bookings++;const k=dayKeyOf(r.createdAt||0);if(k in idx)series[idx[k]].bookings++}
+    }catch{}
+    try{
+      const v=(await db().ref('pageVisitDaily/'+b.id).orderByKey().startAt(keys[0]).get()).val()||{};
+      for(const [k,row] of Object.entries(v)){const n=Number(row?.count)||0;views+=n;if(k in idx)series[idx[k]].views+=n}
+    }catch{}
+    return {id:b.id,name:b.name,slug:b.slug,bookings,views};
+  });
+  const sum=f=>series.reduce((n,d)=>n+d[f],0),now2=Date.now();
+  const price=Number(settings?.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000);
+  const paying=bs.filter(b=>(b.paidUntil||0)>now2),trialing=bs.filter(b=>now2<(b.trialEndsAt||0)&&!((b.paidUntil||0)>now2));
+  const lapsed=bs.filter(b=>b.status==='active'&&!((b.paidUntil||0)>now2)&&!(now2<(b.trialEndsAt||0)));
+  const expiring=bs.filter(b=>b.status!=='suspended'&&((inNextDays(b.paidUntil,7))||(inNextDays(b.trialEndsAt,7)&&!((b.paidUntil||0)>now2)))).map(b=>({id:b.id,name:b.name,email:b.email,kind:inNextDays(b.paidUntil,7)?'subscription':'trial',endsAt:inNextDays(b.paidUntil,7)?b.paidUntil:b.trialEndsAt})).sort((a,b)=>a.endsAt-b.endsAt);
+  return J({days,series,totals:{signups:sum('signups'),bookings:sum('bookings'),revenue,views:sum('views'),mrr:paying.length*price,price},funnel:{total:bs.length,trialing:trialing.length,paying:paying.length,lapsed:lapsed.length},top:stats.filter(x=>x.bookings||x.views).sort((a,b)=>b.bookings-a.bookings||b.views-a.views).slice(0,8),expiring});
+});
+sup('GET','super/businesses/:id/summary',async({p})=>{
+  const b=await get('businesses/'+p.id);if(!b)return ERR('Not found',404);
+  const rows=Object.values((await get('bookings/'+p.id))||{}).filter(Boolean),live=rows.filter(r=>!['cancelled','rejected'].includes(r.status));
+  const since=dayKeyOf(Date.now()-30*DAY),v=(await db().ref('pageVisitDaily/'+p.id).orderByKey().startAt(since).get().catch(()=>null))?.val()||{};
+  return J({bookings:rows.length,active:live.length,paidRevenue:live.filter(r=>r.paymentStatus==='paid').reduce((n,r)=>n+(Number(r.price)||0),0),lastBookingAt:rows.reduce((m,r)=>Math.max(m,Number(r.createdAt)||0),0),views30:Object.values(v).reduce((n,r)=>n+(Number(r?.count)||0),0)});
+});
+sup('POST','super/broadcast',async({body,user})=>{
+  const title=String(body.title||'').trim().slice(0,100),text=String(body.body||'').trim().slice(0,1000);
+  const audience=['all','active','trial','paying','expiring','pending'].includes(body.audience)?body.audience:'active';
+  if(title.length<3||text.length<5)return ERR('Add a title (3+ characters) and a message (5+ characters).');
+  const now=Date.now(),pick={all:()=>true,active:b=>isActive(b),pending:b=>b.status==='pending',trial:b=>now<(b.trialEndsAt||0)&&!((b.paidUntil||0)>now),paying:b=>(b.paidUntil||0)>now,expiring:b=>inNextDays(b.paidUntil,7)||(inNextDays(b.trialEndsAt,7)&&!((b.paidUntil||0)>now))}[audience];
+  const targets=(await list('businesses')).filter(b=>b.status!=='suspended'&&pick(b)).slice(0,500),id='bc-'+now.toString(36);
+  let emailed=0;
+  for(const b of targets){
+    await set('notifications/'+b.id+'/'+id,{id,type:'announcement',title,body:text,read:false,createdAt:now});
+    if(body.email===true&&b.email&&b.notifyEmail!==false&&emailReady()){
+      const m=ownerAlertEmail({title,body:text,dashboardUrl:appUrl()+'/dashboard'});
+      const d=await sendEmail(b.email,m.subject,m.text,m.html).catch(()=>({ok:false}));if(d.ok)emailed++;
+    }
+  }
+  await set('broadcasts/'+id,{id,title,body:text,audience,email:body.email===true,recipients:targets.length,emailed,by:user.email,createdAt:now});
+  await audit(user,'broadcast_sent',`${audience}: ${title} (${targets.length} businesses)`);
+  return J({ok:true,recipients:targets.length,emailed});
+});
+sup('GET','super/broadcasts',async()=>J((await list('broadcasts')).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,50)));
+sup('GET','super/system',async()=>{
+  const t0=Date.now();let dbOk=true,dbMs=0;
+  try{await get('healthcheck/ping');dbMs=Date.now()-t0}catch{dbOk=false}
+  const env=Object.fromEntries(['JWT_SECRET','APP_URL','CRON_SECRET','GEMINI_API_KEY','CLOUDINARY_CLOUD_NAME','CLOUDINARY_API_KEY','CLOUDINARY_API_SECRET','CLOUDINARY_UPLOAD_PRESET','FAPSHI_API_USER','FAPSHI_API_KEY','VAPID_PUBLIC_KEY','VAPID_PRIVATE_KEY','BUSINESS_PAYMENT_ENCRYPTION_KEY'].map(k=>[k,!!process.env[k]]));
+  const [lastApiError,lastEmailError,lastAiError,lastCron]=await Promise.all([get('system/lastApiError'),get('system/lastEmailError'),get('system/aiLastError'),get('system/lastCron')]);
+  return J({db:{ok:dbOk,ms:dbMs},env,jwtOk:(process.env.JWT_SECRET||'').length>=32,emailConfigured:emailReady(),appUrl:appUrl(),lastApiError:lastApiError||null,lastEmailError:lastEmailError||null,lastAiError:lastAiError||null,lastCron:lastCron||null});
+});
+sup('POST','super/test-email',async({user})=>{
+  if(!emailReady())return ERR('No email provider is configured. Add Resend, Brevo or SMTP settings in Vercel.',409);
+  const m=ownerAlertEmail({title:'CORSA test email',body:'If you can read this, email delivery from CORSA Business is working.',dashboardUrl:appUrl()+'/super'});
+  const d=await sendEmail(user.email,m.subject,m.text,m.html);
+  await audit(user,'test_email',d.ok?'sent':String(d.reason||'failed').slice(0,120));
+  return d.ok?J({ok:true,to:user.email,provider:d.provider}):ERR('Sending failed: '+String(d.reason||'unknown error').slice(0,200),502);
+});
+
 sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  if(body.confirmation!=='DELETE')return ERR('Type DELETE in the confirmation field to permanently remove this business.');
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
@@ -787,6 +859,7 @@ R('GET','cron/reminders',null,async({req})=>{
       const d=await sendEmail(b.email,m.subject,m.text,m.html);if(d.ok)digests++;
     }catch(e){console.error('Weekly digest failed for',b.id,e?.message)}
   }
+  await set('system/lastCron',{at:Date.now(),sent,digests}).catch(()=>{});
   return J({sent,digests});
 });
 
