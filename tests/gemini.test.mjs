@@ -41,3 +41,20 @@ test('uses supported stable defaults and ignores retired or latest model overrid
   assert.deepEqual(modelList('gemini-custom-stable'),['gemini-custom-stable','gemini-3.5-flash-lite','gemini-3.8-flash']);
   assert.equal(new Set(modelList('gemini-custom-stable')).size,3);
 });
+
+test('tries the next Gemini model after a generic invalid-argument 400',async()=>{
+  const seen=[];
+  const fetchImpl=async url=>{
+    const model=url.match(/models\\/([^:]+)/)[1];seen.push(model);
+    return model==='first'?fail(400,'Request contains an invalid argument.'):ok('{"reply":"working"}');
+  };
+  const result=await callGemini({...base,models:['first','second'],fetchImpl});
+  assert.equal(result.model,'second');
+  assert.deepEqual(result.json,{reply:'working'});
+  assert.deepEqual(seen,['first','second']);
+});
+test('does not send unsupported thinking configuration by default',async()=>{
+  let payload;
+  await callGemini({...base,models:['supported'],fetchImpl:async(_url,opts)=>{payload=JSON.parse(opts.body);return ok('{"reply":"ok"}')}});
+  assert.equal('thinkingConfig' in payload.generationConfig,false);
+});
