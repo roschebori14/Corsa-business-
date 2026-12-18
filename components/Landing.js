@@ -14,9 +14,9 @@ const FR={
 'Create your own booking page and an AI assistant that answers your customers. No technical skills needed.':'Créez votre page de réservation et un assistant IA qui répond à vos clients. Aucune compétence technique requise.',
 'No payment needed to start':'Aucun paiement pour commencer','Booked with a business? View your bookings':'Vous avez réservé ? Voir vos réservations',
 'Start in 3 simple steps':'Démarrez en 3 étapes simples','Create your account':'Créez votre compte',
-'Enter your business name, contact details and your first services.':'Indiquez le nom de votre entreprise, vos coordonnées et vos premiers services.',
+'Add your logo, contact details, payment options and three customer replies. Submit your profile for review.':'Ajoutez votre logo, vos coordonnées, vos moyens de paiement et trois réponses. Envoyez votre demande.',
 'Set your hours and teach the assistant':'Définissez vos horaires et formez l’assistant',
-'Add your opening hours and answers to the questions customers ask most.':'Ajoutez vos horaires et les réponses aux questions les plus fréquentes de vos clients.',
+'After approval, use the dashboard tour to set Profile & Hours, add Services and check AI Assistant.':'Après validation, suivez la visite guidée pour régler vos horaires, ajouter vos prestations et vérifier votre assistant IA.',
 'Share your link':'Partagez votre lien','Send your booking page on WhatsApp, Facebook or Instagram and start receiving bookings.':'Envoyez votre page de réservation sur WhatsApp, Facebook ou Instagram et recevez vos premières réservations.',
 'We review each new business before its page goes live.':'Nous vérifions chaque nouvelle entreprise avant la mise en ligne de sa page.',
 'What you get':'Ce que vous obtenez','Your own booking page':'Votre propre page de réservation','A simple link with your services, prices and opening hours.':'Un lien simple avec vos services, vos prix et vos horaires.',
@@ -45,7 +45,7 @@ export default function Landing(){
   useEffect(()=>{let live=true;api('public/plan').then(p=>{if(live&&p&&Number.isFinite(Number(p.price)))setPlan({price:Number(p.price),trialDays:Number(p.trialDays)||7})}).catch(()=>{});return()=>{live=false}},[]);
   const price=new Intl.NumberFormat('fr-FR').format(plan.price).replace(/\s/g,'\u202f')+' XAF';
   const trial=fr?`Essai gratuit de ${plan.trialDays} jours`:`${plan.trialDays}-day free trial`;
-  const steps=[[UserPlus,'Create your account','Enter your business name, contact details and your first services.'],[Clock,'Set your hours and teach the assistant','Add your opening hours and answers to the questions customers ask most.'],[Share2,'Share your link','Send your booking page on WhatsApp, Facebook or Instagram and start receiving bookings.']];
+  const steps=[[UserPlus,'Create your account','Add your logo, contact details, payment options and three customer replies. Submit your profile for review.'],[Clock,'Set your hours and teach the assistant','After approval, use the dashboard tour to set Profile & Hours, add Services and check AI Assistant.'],[Share2,'Share your link','Send your booking page on WhatsApp, Facebook or Instagram and start receiving bookings.']];
   const feats=[[CalendarCheck,'Your own booking page','A simple link with your services, prices and opening hours.'],[Bot,'AI assistant, 24/7','Answers customer questions using only the information you provide.'],[BellRing,'Reminders and receipts','Customers get confirmations and reminders by email, and you get an alert for every booking.'],[LayoutDashboard,'Everything in one dashboard','Manage bookings, customers, staff and messages from your phone or computer.']];
   return <main className={'lp owner-ui'+(ready?' js':'')}><TawkSupport/>
     <header className={'lp-head'+(scrolled?' solid':'')}><div className="lp-head-in"><OwnerBrand/>
@@ -57,12 +57,13 @@ export default function Landing(){
         <h1><span className="rise" style={{'--d':'90ms'}}>{T('Get your business online')}</span> <span className="rise grad" style={{'--d':'210ms'}}>{T('and taking bookings — today.')}</span></h1>
         <p className="lp-sub rise" style={{'--d':'330ms'}}>{T('Create your own booking page and an AI assistant that answers your customers. No technical skills needed.')}</p>
         <div className="lp-cta rise" style={{'--d':'430ms'}}><a className="lp-btn primary big" href={REGISTER}>{T('Create your business')} <ArrowRight size={18} aria-hidden="true"/></a><a className="lp-btn ghost big" href="/login">{T('Business log in')}</a></div>
+        <a className="lp-tour-start" href="#how">{fr?'Découvrir les étapes ↓':'See how it works ↓'}</a>
         <ul className="lp-points rise" style={{'--d':'520ms'}}><li><Check size={15} aria-hidden="true"/>{trial}</li><li><Check size={15} aria-hidden="true"/>{T('No payment needed to start')}</li></ul>
         <p className="lp-customer rise" style={{'--d':'600ms'}}><a href="/account">{T('Booked with a business? View your bookings')}</a></p>
       </div>
       <div className="lp-visual" aria-hidden="true"><div className="lp-card"><div className="lp-url"><i/><i/><i/><span>/b/your-business</span></div>
         <div className="lp-row"><b/><span/></div><div className="lp-row"><b/><span/></div><div className="lp-row"><b/><span/></div>
-        <div className="lp-bubble"><Bot size={16}/> Hi! How can I help you today?</div></div></div>
+        <div className="lp-bubble"><Bot size={16}/> {fr?'Bonjour ! Comment puis-je vous aider ?':'Hi! How can I help you today?'}</div></div></div>
     </div></section>
 
     <section id="how" className="lp-section"><h2 data-reveal>{T('Start in 3 simple steps')}</h2>

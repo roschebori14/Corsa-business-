@@ -17,10 +17,10 @@ const hintFor = msg => {
 };
 
 export async function GET(req) {
-  const given = new URL(req.url).searchParams.get('secret') || '';
+  const given = req.headers.get('authorization') || '';
   const expected = process.env.CRON_SECRET || '';
-  const a = Buffer.from(given), b = Buffer.from(expected);
-  const detailed = expected.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+  const a = Buffer.from(given), b = Buffer.from('Bearer '+expected);
+  const detailed = expected.trim().length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
 
   let dbError = null;
   try {
@@ -30,7 +30,7 @@ export async function GET(req) {
     ]);
   } catch (e) { dbError = String(e?.message || e).slice(0, 400); }
 
-  const report = firebaseConfigReport();
+  const report = detailed ? firebaseConfigReport() : null;
   const ok = !dbError;
   const body = { ok, database: ok ? 'ok' : 'error' };
   if (detailed) {
