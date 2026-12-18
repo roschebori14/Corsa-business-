@@ -257,6 +257,10 @@ R('GET','me',null,async({user})=>{
 });
 
 // ---------- public business directory
+R('GET','public/plan',null,async()=>{
+  const settings=(await cachedSettings())||{};
+  return J({price:Number(settings.monthlyPriceXaf??process.env.PLAN_PRICE_XAF??5000),trialDays:Number(settings.defaultTrialDays??process.env.TRIAL_DAYS??7)});
+});
 R('GET','public/directory',null,async({q})=>{
   const query=String(q.get('q')||'').trim().toLowerCase().slice(0,100),category=String(q.get('category')||'').trim().toLowerCase().slice(0,80),location=String(q.get('location')||'').trim().toLowerCase().slice(0,100);
   const limit=Math.max(1,Math.min(24,Number(q.get('limit')||12)||12));
