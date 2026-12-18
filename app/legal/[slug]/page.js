@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import OwnerBrand from '@/components/OwnerBrand';
+import './legal.css';
 const docs={
  terms:{title:'Terms of Service',intro:'These terms explain the rules for using CORSA Business, our business-management and customer-booking platform.',sections:[
  ['About CORSA Business','CORSA Business provides tools that help independent businesses publish service information, receive appointment requests, manage customer conversations and configure an AI-assisted front desk. “CORSA”, “we”, “us” and “our” refer to the operator of the CORSA Business service.'],
@@ -43,14 +45,26 @@ const docs={
 };
 export function generateStaticParams(){return Object.keys(docs).map(slug=>({slug}))}
 export async function generateMetadata({params}){const {slug:routeSlug}=await params;const d=docs[routeSlug];return {title:d?d.title+' | CORSA Business':'Legal | CORSA Business',description:d?.intro||'CORSA Business legal information.'}}
+const order=['terms','privacy','cancellation','cookies'];
+const short={terms:'Terms',privacy:'Privacy',cancellation:'Refunds',cookies:'Cookies'};
+const EFFECTIVE='15 December 2026';
 export default async function LegalPage({params}){
  const {slug:routeSlug}=await params;
  const doc=docs[routeSlug];
- if(!doc)return <main className="legal-page"><div className="legal-wrap"><h1>Page not found</h1><Link href="/">Return to CORSA Business</Link></div></main>;
- return <main className="legal-page"><header className="legal-top"><Link href="/" className="site-brand">CORSA <span>Business</span></Link><Link href="/">← Back to home</Link></header>
- <article className="legal-wrap"><div className="legal-kicker">CORSA BUSINESS · LEGAL</div><h1>{doc.title}</h1><p className="legal-intro">{doc.intro}</p><p className="legal-date">Effective date: 15 December 2026</p>
- {doc.sections.map(([title,body])=><section key={title}><h2>{title}</h2><p>{body}</p></section>)}
- <div className="legal-contact"><b>Questions about this document?</b><p>Contact CORSA support on WhatsApp: +237 690 479 077.</p><a className="btn" href="https://wa.me/237690479077" target="_blank" rel="noreferrer">Contact support</a></div>
- <p className="legal-disclaimer">These documents are initial platform policy drafts created by CORSA. They are general information, not legal advice. They should be reviewed by a qualified legal professional in Cameroon before being treated as final legal documents.</p></article>
- <footer className="legal-footer">© {new Date().getFullYear()} CORSA Business · <Link href="/legal/terms">Terms</Link> · <Link href="/legal/privacy">Privacy</Link> · <Link href="/legal/cancellation">Refunds</Link> · <Link href="/legal/cookies">Cookies</Link></footer></main>;
+ if(!doc)return <main className="owner-ui lg"><section className="lg-hero"><div className="lg-bar"><OwnerBrand/><Link href="/">← Back to home</Link></div><div className="lg-title"><h1>Page not found</h1><p>This legal document does not exist.</p></div></section><div className="lg-body"><Link className="btn" href="/legal/terms">View our terms</Link></div></main>;
+ return <main className="owner-ui lg">
+  <section className="lg-hero">
+   <div className="lg-bar"><OwnerBrand/><Link href="/">← Back to home</Link></div>
+   <div className="lg-title"><span className="lg-kicker">Legal</span><h1>{doc.title}</h1><p>{doc.intro}</p><small>Effective {EFFECTIVE}</small></div>
+  </section>
+  <nav className="lg-tabs" aria-label="Legal documents">{order.map(k=><Link key={k} href={'/legal/'+k} aria-current={k===routeSlug?'page':undefined}>{short[k]}</Link>)}</nav>
+  <div className="lg-body">
+   <aside className="lg-toc" aria-label="On this page"><b>On this page</b><ol>{doc.sections.map(([title],n)=><li key={title}><a href={'#s'+(n+1)}>{title}</a></li>)}</ol></aside>
+   <article className="lg-doc">
+    {doc.sections.map(([title,body],n)=><section key={title} id={'s'+(n+1)}><h2><span>{n+1}</span>{title}</h2><p>{body}</p></section>)}
+    <div className="lg-contact"><div><b>Questions about this document?</b><p>Contact CORSA support on WhatsApp: +237 690 479 077.</p></div><a className="btn" href="https://wa.me/237690479077" target="_blank" rel="noreferrer">Contact support</a></div>
+   </article>
+  </div>
+  <footer className="lg-footer">© {new Date().getFullYear()} CORSA Business · {order.map((k,n)=><span key={k}>{n>0&&' · '}<Link href={'/legal/'+k}>{short[k]}</Link></span>)}</footer>
+ </main>;
 }
