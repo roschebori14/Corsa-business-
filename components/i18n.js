@@ -15,4 +15,14 @@ const FR={'Main':'Principal','Open menu':'Ouvrir le menu','Close menu':'Fermer l
 };
 export function LanguageProvider({children}){const [lang,setLangState]=useState('en');const pathname=usePathname();useEffect(()=>{if(pathname==='/fr'||pathname.startsWith('/fr/')){setLangState('fr');return}try{const v=localStorage.getItem('corsa-language');if(v==='fr'||v==='en')setLangState(v)}catch{}},[pathname]);useEffect(()=>{document.documentElement.lang=lang;try{localStorage.setItem('corsa-language',lang)}catch{}},[lang]);const setLang=v=>setLangState(v==='fr'?'fr':'en');const t=s=>lang==='fr'?(ownerFR[s]||FR[s]||s):s;const value=useMemo(()=>({lang,setLang,t}),[lang]);return <Context.Provider value={value}>{children}</Context.Provider>}
 export function useLang(){return useContext(Context)}
-export function LanguageSwitch(){const {lang,setLang}=useLang();const pathname=usePathname(),router=useRouter();return <select aria-label="Language / Langue" className="language-switch" value={lang} onChange={e=>{const next=e.target.value;setLang(next);if(pathname==='/fr'||pathname.startsWith('/fr/'))router.push(next==='fr'?pathname:(pathname.startsWith('/fr/')?pathname.slice(3):'/'));else if(next==='fr'&&(pathname==='/'||pathname.startsWith('/b/')||pathname.startsWith('/categories/')))router.push('/fr'+pathname)}}><option value="en">English</option><option value="fr">Français</option></select>}
+export function LanguageSwitch(){
+  const {lang,setLang}=useLang();const pathname=usePathname(),router=useRouter();
+  const choose=next=>{
+    if(next===lang)return;
+    setLang(next);
+    if(pathname==='/fr'||pathname.startsWith('/fr/'))router.push(next==='fr'?pathname:(pathname.startsWith('/fr/')?pathname.slice(3):'/'));
+    else if(next==='fr'&&(pathname==='/'||pathname.startsWith('/b/')||pathname.startsWith('/categories/')))router.push('/fr'+pathname);
+  };
+  // Segmented EN | FR toggle; colours follow the surrounding text colour so it suits light and dark headers.
+  return <div className="lang-seg" role="group" aria-label="Language / Langue">{[['en','EN','English'],['fr','FR','Français']].map(([code,label,name])=><button key={code} type="button" lang={code} className={'lang-btn'+(lang===code?' on':'')} aria-pressed={lang===code} aria-label={name} onClick={()=>choose(code)}>{label}</button>)}</div>;
+}

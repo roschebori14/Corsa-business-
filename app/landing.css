@@ -16,7 +16,6 @@
 .lp-head{position:sticky;top:0;z-index:40;background:#092f32;color:#fff;padding-top:env(safe-area-inset-top,0px)}
 .lp-head-in{max-width:1120px;margin:0 auto;height:66px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .lp-head-actions{display:flex;align-items:center;gap:10px}
-.lp-head .language-switch{min-width:0;min-height:38px}
 /* hero */
 .lp-hero{background:linear-gradient(160deg,#092f32 0%,#0b4340 55%,#10564f 100%);color:#fff;padding:clamp(36px,7vw,84px) 20px clamp(56px,9vw,110px)}
 .lp-hero-in{max-width:1120px;margin:0 auto;display:grid;gap:40px;align-items:center}
@@ -87,7 +86,6 @@
   .lp-head-in{padding:0 14px;gap:8px}
   .lp-head .owner-brand>span{display:none}
   .lp-head-actions{gap:8px}
-  .lp-head .language-switch{padding:6px 22px 6px 8px;font-size:12px}
   .lp-head .lp-btn{min-height:40px;padding:0 12px;font-size:14px}
   .lp-cta .lp-btn{flex:1 1 100%}
 }
