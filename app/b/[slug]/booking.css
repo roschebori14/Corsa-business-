@@ -115,3 +115,11 @@
 .profile-summary-card p {margin:0;align-self:center;color:#284656;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
 .profile-summary-card .listing-action {grid-column:1/-1}
 @media(max-width:480px){.profile-summary-card {grid-template-columns:1fr;padding:12px}}
+
+
+/* Show more of each uploaded service/product photo instead of cropping it */
+.listing-photo{display:flex;align-items:center;justify-content:center;min-height:0;background:#f5f8fb}
+.listing-photo img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;object-position:center;padding:8px;background:#f5f8fb}
+@media(max-width:600px){
+  .listing-photo img{aspect-ratio:4/3;object-fit:contain;padding:6px}
+}
