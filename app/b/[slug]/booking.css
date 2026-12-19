@@ -110,3 +110,8 @@
  .listing-photo {margin:-9px -9px 0}
  .listing-action svg {display:none}
 }
+.listing-symbol {font-size:14px;font-weight:750;letter-spacing:.02em}
+.profile-summary-card {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:12px;margin-bottom:16px;padding:16px;background:linear-gradient(145deg,#f1faf8,#fff 65%);border:1px solid #d6e6e5;border-radius:16px}
+.profile-summary-card p {margin:0;align-self:center;color:#284656;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+.profile-summary-card .listing-action {grid-column:1/-1}
+@media(max-width:480px){.profile-summary-card {grid-template-columns:1fr;padding:12px}}

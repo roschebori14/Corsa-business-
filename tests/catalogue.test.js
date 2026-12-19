@@ -115,3 +115,25 @@ it('uses French lists and excludes generic descriptions, prices and negative cla
     expect((await profile()).profileServices).toEqual([]);
   }
 });
+
+it('shows the original public description when there is no clear list and no owner listings',async()=>{
+  const description='A family business serving our local community since 2010.';
+  await set('businesses/studio/description',description);
+  await set('businesses/studio/ai',{info:'Internal notes',faqs:[{q:'Services?',a:'Private draft'}]});
+  const result=await profile();
+  expect(result).toMatchObject({description,profileOverview:true,profileServices:[],services:[]});
+  expect(JSON.stringify(result)).not.toContain('Internal notes');
+  expect(JSON.stringify(result)).not.toContain('Private draft');
+  expect((await offerCatalogue('studio','en',description)).itemListElement).toEqual([]);
+  await set('services/studio/hidden',{id:'hidden',name:'Secret',active:false});
+  expect(await profile()).toMatchObject({profileOverview:false,profileServices:[],services:[]});
+});
+
+it('updates enquiry names on profile edits and gives published services priority',async()=>{
+  await set('businesses/studio/description','We specialize in phone repairs and printing.');
+  expect((await profile()).profileServices).toEqual(['Phone repairs','Printing']);
+  await set('businesses/studio/description','We provide catering');
+  expect((await profile()).profileServices).toEqual(['Catering']);
+  await set('services/studio/real',{id:'real',name:'Consultation',price:3000,duration:30});
+  expect(await profile()).toMatchObject({profileOverview:false,profileServices:[],services:[{id:'real'}]});
+});

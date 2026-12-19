@@ -1,10 +1,11 @@
 'use client';
+import {listingIcon} from '@/lib/service-icons';
 import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {CalendarDays,Package,ArrowUpRight,Scissors,Eye,Paintbrush,HeartPulse,Camera,Leaf,BookOpen,Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink,Trash2} from 'lucide-react';
+import {CalendarDays,ArrowUpRight,Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink,Trash2} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
@@ -40,6 +41,7 @@ export default function BizClient({slug}){
   const hasServices=Boolean(b.services?.length),hasProducts=Boolean(b.products?.length);
   const profileServices=hasServices?[]:b.profileServices||[];
   const showServices=hasServices||profileServices.length>0;
+  const overviewOnly=!showServices&&b.profileOverview;
   function book(id){
     if(id)selectService(id);
     document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'});
@@ -57,13 +59,20 @@ export default function BizClient({slug}){
         </div>
         <div className="profile-hero-actions">{hasServices&&b.open&&<button className="btn profile-book-cta" onClick={()=>book()}>{t('Book an appointment')} ↓</button>}
           {showServices&&<a className="btn profile-book-cta" href="#services">{t('Services')} ↓</a>}
+          {overviewOnly&&<a className="btn profile-book-cta" href="#services">{t('About this business')} ↓</a>}
           {hasProducts&&<a className="btn profile-book-cta" href="#products">{t('Products')} ↓</a>}
           <button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else copyText(location.href)}}>{t('Share page')}</button></div>
       </div>
     </div>
     <div className="wrap profile-layout">
       <div className="profile-main">
-        <section className="profile-section profile-about"><div className="profile-section-heading"><span>{t('WELCOME')}</span><h2>{t('About this business')}</h2></div><p>{b.description||t('Explore services and booking information.')}</p>
+        <section className="profile-section profile-about" id={overviewOnly?'services':undefined}>
+          <div className="profile-section-heading"><span>{t(overviewOnly?'WHAT WE OFFER':'WELCOME')}</span><h2>{t('About this business')}</h2></div>
+          {overviewOnly?<div className="profile-summary-card">
+            <ListingPhoto item={{name:b.name}} Icon={listingIcon({description:b.description},b.category)}/>
+            <p>{b.description}</p>
+            <Enquire whatsapp={whatsapp} email={b.email} question={t('Hello, I would like to know more about what you offer.')}/>
+          </div>:<p>{b.description||t('Explore services and booking information.')}</p>}
           <div className="profile-quickfacts">{b.address&&<a href={mapUrl} target="_blank" rel="noreferrer"><b>⌖</b><span>{t('Location')}<small>{b.address}</small></span></a>}{b.phone&&<a href={'tel:'+b.phone}><b>☎</b><span>{t('Call business')}<small>{b.phone}</small></span></a>}{b.website&&<a href={b.website} target="_blank" rel="noreferrer"><b>↗</b><span>{t('Website')}<small>{t('Visit website')}</small></span></a>}</div>
         </section>
         {showServices&&<Listings kind={hasServices?'services':'enquiries'}
@@ -86,24 +95,26 @@ export default function BizClient({slug}){
     {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}
   </main>;
 }
-const serviceIcons={
-  'Beauty & Salon':Scissors,Barber:Scissors,'Health & Clinic':HeartPulse,
-  'Photography & Events':Camera,'Fitness & Wellness':Leaf,Education:BookOpen
-};
-
-function serviceIcon(category,name){
-  if(category==='Beauty & Salon'){
-    if(/lash|brow|cil|sourcil/i.test(name))return Eye;
-    if(/nail|ongle|manucure|manicure/i.test(name))return Paintbrush;
-  }
-  return Object.hasOwn(serviceIcons,category)?serviceIcons[category]:Sparkles;
-}
-
 function ListingPhoto({item,Icon}){
   const [failed,setFailed]=useState(false);
-  if(!item.image||failed)return <div className="listing-symbol" aria-hidden="true"><Icon size={21}/></div>;
+  const initials=String(item.name||'').trim().split(/\s+/).slice(0,2)
+    .map(word=>Array.from(word)[0]).join('').toUpperCase();
+  if(!item.image||failed)return <div className="listing-symbol" aria-hidden="true">
+    {Icon?<Icon size={21}/>:initials||<Sparkles size={21}/>}
+  </div>;
   return <a className="listing-photo" href={item.image} target="_blank" rel="noreferrer">
     <img loading="lazy" src={item.image} alt={item.name} onError={()=>setFailed(true)}/>
+  </a>;
+}
+
+function Enquire({whatsapp,email,question}){
+  const {t}=useLang();
+  const contact=whatsapp?whatsapp+'?text='+encodeURIComponent(question)
+    :email?'mailto:'+email+'?body='+encodeURIComponent(question):'';
+  if(!contact)return null;
+  return <a className="listing-action listing-contact" target="_blank" rel="noreferrer" href={contact}>
+    {whatsapp?<MessageCircle size={16} aria-hidden="true"/>:<ArrowUpRight size={16} aria-hidden="true"/>}
+    {whatsapp?'WhatsApp':t('Email')}
   </a>;
 }
 
@@ -119,10 +130,8 @@ function Listings({kind,items,category,book,open,whatsapp,email}){
     <div className="public-listings">
       {items.map(item=>{
         const question=t(product?'Hello, is this product available?':'Hello, can I get the price and availability for this service?')+' '+item.name;
-        const contact=whatsapp?whatsapp+'?text='+encodeURIComponent(question)
-          :email?'mailto:'+email+'?body='+encodeURIComponent(question):'';
         return <article key={item.id||item.name}>
-          <ListingPhoto item={item} Icon={product?Package:serviceIcon(category,item.name)}/>
+          <ListingPhoto key={item.image} item={item} Icon={listingIcon(item,category,product)}/>
           <div className="listing-info">
             <h3>{item.name}</h3>
             {item.description&&<p>{item.description}</p>}
@@ -133,10 +142,7 @@ function Listings({kind,items,category,book,open,whatsapp,email}){
           </div>}
           {kind==='services'?<button className="listing-action" disabled={!open} onClick={()=>book(item.id)}>
             <CalendarDays size={16} aria-hidden="true"/>{t('Book now')}
-          </button>:contact&&<a className="listing-action listing-contact" target="_blank" rel="noreferrer" href={contact}>
-            {whatsapp?<MessageCircle size={16} aria-hidden="true"/>:<ArrowUpRight size={16} aria-hidden="true"/>}
-            {whatsapp?'WhatsApp':t('Email')}
-          </a>}
+          </button>:<Enquire whatsapp={whatsapp} email={email} question={question}/>}
         </article>;
       })}
     </div>

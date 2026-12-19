@@ -1,4 +1,5 @@
 export const ownerFR = {
+  'Hello, I would like to know more about what you offer.':'Bonjour, je voudrais en savoir plus sur vos offres.',
   'Contact the business for prices and availability.':'Contactez l’établissement pour connaître les tarifs et les disponibilités.',
   'Hello, can I get the price and availability for this service?':'Bonjour, quels sont les tarifs et les disponibilités pour cette prestation ?',
 
