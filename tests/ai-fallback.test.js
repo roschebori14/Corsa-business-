@@ -29,3 +29,15 @@ describe('backup AI providers',()=>{
     expect(out.json.reply).toBe('hi');expect(out.model).toMatch(/^openrouter:/);
   });
 });
+
+it('keeps the assistant aligned with enquiry-only cards in both languages',async()=>{
+  const {runAssistant}=await import('../lib/ai.js');
+  const profile={profileServices:['Nails','Lashes']};
+  const {reply}=await runAssistant(profile,[],[],'What services are available?');
+  expect(reply).toContain('Nails');
+  expect(reply).toContain('Lashes');
+  expect(reply).toContain('contact us directly');
+  expect(reply).not.toContain('XAF');
+  expect((await runAssistant(profile,[],[],'Quels services proposez-vous ?')).reply).toContain('Contactez-nous');
+  expect((await runAssistant(profile,[],[],'Book nails today')).reply).toContain('contact the business');
+});

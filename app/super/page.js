@@ -20,17 +20,17 @@ function csv(name,rows,cols){
 const subscription=b=>{const now=Date.now();if((b.paidUntil||0)>now)return ['Paid',left(b.paidUntil),'ok'];if(now<(b.trialEndsAt||0))return ['Trial',left(b.trialEndsAt),'warn'];return ['Expired','Needs renewal','bad']};
 
 export default function Super(){
-  const {ask}=useFeedback();
+  const {ask,notify}=useFeedback();
   const [tab,setTab]=useState('Overview'),[o,setO]=useState(null),[bs,setBs]=useState([]),[settings,setSettings]=useState({}),[msg,setMsg]=useState(''),[busy,setBusy]=useState('');
   const [d,setD]=useState({}),[days,setDays]=useState(30),[q,setQ]=useState(''),[status,setStatus]=useState('all'),[sel,setSel]=useState([]),[detail,setDetail]=useState(null),[summary,setSummary]=useState(null),[limit,setLimit]=useState(60);
   const [bc,setBc]=useState({title:'',body:'',audience:'active',email:true});
 
-  const load=useCallback(async()=>{
+  const load=useCallback(async(refresh=false)=>{
     try{
       const m=await api('me');if(m.user?.role!=='super'){location.href='/login';return}
-      const [ov,b,s]=await Promise.all([api('super/overview'),api('super/businesses'),api('super/settings')]);
-      setO(ov);setBs(b);setSettings(s);setMsg('');
-    }catch(e){setMsg(e.message);if(String(e.message).toLowerCase().includes('unauthorized'))location.href='/login'}
+      const [ov,b,s]=await Promise.all([api('super/overview'),api('super/businesses'),refresh?null:api('super/settings')]);
+      setO(ov);setBs(b);if(s)setSettings(s);
+    }catch(e){setMsg(refresh?'Unable to refresh the dashboard. '+e.message:e.message);if(String(e.message).toLowerCase().includes('unauthorized'))location.href='/login'}
   },[]);
   useEffect(()=>{load()},[load]);
 
@@ -43,7 +43,53 @@ export default function Super(){
   useEffect(()=>{if(!o)return;for(const k of need){if(!d[k]||(k==='analytics'&&d.analyticsDays!==wanted))fetchKey(k,wanted)}},[tab,o,days,d.analytics===undefined]); // eslint-disable-line
 
   const [jobResult,setJobResult]=useState(null);
-  const act=async(key,fn,refetch)=>{setBusy(key);setMsg('');try{await fn();await load();if(refetch)await fetchKey(refetch)}catch(e){setMsg(e.message)}finally{setBusy('')}};
+  async function saveSettings(event){
+    event.preventDefault();
+    if(busy)return;
+    const values={
+      maintenance:!!settings.maintenance,publicRegistration:settings.publicRegistration!==false,
+      defaultTrialDays:Number(settings.defaultTrialDays??7),monthlyPriceXaf:Number(settings.monthlyPriceXaf??5000),
+      supportEmail:(settings.supportEmail||'').trim()
+    };
+    const matches=result=>Object.keys(values).every(key=>result?.[key]===values[key]);
+    setBusy('settings');setMsg('');
+    try{
+      let saved;
+      try{
+        saved=await api('super/settings','POST',values);
+      }catch(error){
+        // A dropped response can occur after the server has committed the write.
+        const stored=await api('super/settings').catch(()=>null);
+        if(!matches(stored))throw error;
+        saved=stored;
+      }
+      if(!matches(saved))throw new Error('The returned settings differ from the requested values.');
+      setSettings(saved);
+      notify('Platform settings saved.');
+    }catch(error){
+      notify('Could not confirm the settings change. '+error.message,'error');
+    }finally{setBusy('')}
+  }
+  const act=async(key,fn,refetch)=>{
+    if(busy)return false;
+    setBusy(key);setMsg('');
+    try{
+      const result=await fn();
+      if(key!=='refresh'){
+        const message=typeof result==='string'?result:
+          key==='dailyjob'?'Daily job completed.':
+          key.startsWith('del-')||key.startsWith('delete-')?'Deleted successfully.':
+          key==='bulk'?'Selected businesses updated.':'Changes saved.';
+        notify(message);
+      }
+      await load(true);
+      if(refetch)await fetchKey(refetch);
+      return true;
+    }catch(error){
+      notify(error.message,'error');
+      return false;
+    }finally{setBusy('')}
+  };
   const runJob=()=>act('dailyjob',async()=>{setJobResult(await api('super/run-daily-job','POST',{}))});
   const action=(id,body)=>act(id,()=>api('super/businesses/'+id,'POST',body));
   const pending=bs.filter(b=>b.status==='pending'),active=bs.filter(b=>b.status==='active'),suspended=bs.filter(b=>b.status==='suspended');
@@ -55,12 +101,12 @@ export default function Super(){
     if(!sel.length||!await ask(label+' for '+sel.length+' business'+(sel.length>1?'es':'')+'?'))return;
     await act('bulk',async()=>{for(const id of sel)await api('super/businesses/'+id,'POST',body);setSel([])});
   }
-  async function removeBusiness(b){const c=await ask('Permanent deletion. Type DELETE to remove '+b.name+' and all of its data, bookings, customers, messages and owner login. This cannot be undone.',{mode:'delete'});if(c!=='DELETE')return;await act('delete-'+b.id,()=>api('super/businesses/'+b.id,'DELETE',{confirmation:'DELETE'}));setDetail(null)}
-  async function send(e){e.preventDefault();await act('broadcast',async()=>{const r=await api('super/broadcast','POST',bc);setMsg(`Sent to ${r.recipients} business${r.recipients===1?'':'es'}${bc.email?` (${r.emailed} emailed)`:''}.`);setBc({...bc,title:'',body:''})},'broadcasts')}
-  async function testEmail(){await act('testmail',async()=>{const r=await api('super/test-email','POST');setMsg('Test email sent to '+r.to+' via '+(r.provider||'your provider')+'. Check the inbox.')},'system')}
+  async function removeBusiness(b){const c=await ask('Permanent deletion. Type DELETE to remove '+b.name+' and all of its data, bookings, customers, messages and owner login. This cannot be undone.',{mode:'delete'});if(c!=='DELETE')return;if(await act('delete-'+b.id,()=>api('super/businesses/'+b.id,'DELETE',{confirmation:'DELETE'})))setDetail(null)}
+  async function send(e){e.preventDefault();await act('broadcast',async()=>{const r=await api('super/broadcast','POST',bc);setBc({...bc,title:'',body:''});return `Sent to ${r.recipients} business${r.recipients===1?'':'es'}${bc.email?` (${r.emailed} emailed)`:''}.`},'broadcasts')}
+  async function testEmail(){await act('testmail',async()=>{const r=await api('super/test-email','POST');return 'Test email sent to '+r.to+' via '+(r.provider||'your provider')+'. Check the inbox.'},'system')}
   const remindExpiring=()=>{const n=d.analytics?.expiring?.length||0;setBc({title:'Your CORSA subscription ends soon',body:'Your CORSA Business plan or trial ends within 7 days. Renew from Billing in your dashboard to keep your public page and bookings active.',audience:'expiring',email:true});go('Announcements');setMsg(n+' business'+(n===1?'':'es')+' will receive this reminder. Review the message and tap Send.')};
 
-  if(!o)return <div className="owner-ui sx"><div className="sx-loading"><OwnerBrand/><p role="status">{msg||'Loading Super Admin console…'}</p>{msg&&<button className="btn s" onClick={load}>Try again</button>}</div></div>;
+  if(!o)return <div className="owner-ui sx"><div className="sx-loading"><OwnerBrand/><p role="status">{msg||'Loading Super Admin console…'}</p>{msg&&<button className="btn s" onClick={()=>load()}>Try again</button>}</div></div>;
   const A=d.analytics,kpi=[[Store,'Businesses',o.businesses],[Check,'Approved',active.length],[Clock,'Pending review',pending.length,pending.length>0],[Store,'Suspended',suspended.length],[Users,'Users',o.users],[Users,'Customers',o.customers],[CalendarCheck,'Bookings',o.bookings],[Wallet,'Paying',o.paying],[Clock,'On trial',o.trial],[Bell,'Failed logins',o.failedLogins]];
   const Pill=({s})=><span className={'sx-pill '+String(s).toLowerCase()}>{s}</span>;
   const More=({n})=>n>limit?<button className="btn s g sx-more" onClick={()=>setLimit(limit+60)}>Show more ({n-limit} left)</button>:null;
@@ -128,7 +174,7 @@ export default function Super(){
         {tab==='Payments'&&(!d.payments?<Loading/>:<><div className="card sx-toolbar"><span className="mut">{d.payments.length} records · {money(d.payments.filter(p=>p.status==='SUCCESSFUL').reduce((n,p)=>n+(Number(p.amount)||0),0))} successful</span><Export onClick={()=>csv('payments',d.payments,[['Transaction','transId'],['Business ID','bizId'],['Amount','amount'],['Months','months'],['Status','status'],['Created',p=>dt(p.createdAt)]])}/></div>
           <Table head={['Transaction','Business','Amount','Months','Status','Created']} empty={!d.payments.length&&'No payment records found.'}>{d.payments.slice(0,limit).map((p,i)=><tr key={p.transId||i}><td>{p.transId}</td><td>{(bs.find(b=>b.id===p.bizId)||{}).name||p.bizId}</td><td>{money(p.amount)}</td><td>{p.months}</td><td><Pill s={p.status}/></td><td>{dt(p.createdAt)}</td></tr>)}</Table><More n={d.payments.length}/></>)}
 
-        {tab==='Reviews'&&(!d.reviews?<Loading/>:<section className="card"><div className="sx-card-head"><h2>Moderation queue</h2><span className="mut">{d.reviews.filter(r=>r.status==='pending').length} awaiting</span></div>{d.reviews.map(r=><div className="sx-review" key={r.id}><div><b>{r.businessName}</b> <span className="sx-stars">{'★'.repeat(r.rating||0)}</span><small>{r.name} · {dt(r.createdAt)}</small><p>{r.comment}</p></div><div className="sx-review-actions"><Pill s={r.status}/><button className="btn s" disabled={r.status==='approved'} onClick={()=>act('rv'+r.id,()=>api('super/reviews/'+r.id,'POST',{bizId:r.bizId,status:'approved'}),'reviews')}>Approve</button><button className="btn s d" disabled={r.status==='rejected'} onClick={()=>act('rv'+r.id,()=>api('super/reviews/'+r.id,'POST',{bizId:r.bizId,status:'rejected'}),'reviews')}>Reject</button></div></div>)}{!d.reviews.length&&<p className="mut">No reviews have been submitted.</p>}</section>)}
+        {tab==='Reviews'&&(!d.reviews?<Loading/>:<section className="card"><div className="sx-card-head"><h2>Moderation queue</h2><span className="mut">{d.reviews.filter(r=>r.status==='pending').length} awaiting</span></div>{d.reviews.map(r=><div className="sx-review" key={r.id}><div><b>{r.businessName}</b> <span className="sx-stars">{'★'.repeat(r.rating||0)}</span><small>{r.name} · {dt(r.createdAt)}</small><p>{r.comment}</p></div><div className="sx-review-actions"><Pill s={r.status}/><button className="btn s" disabled={r.status==='approved'} onClick={()=>act('rv'+r.id,()=>api('super/reviews/'+r.id+'/status','POST',{bizId:r.bizId,status:'approved'}),'reviews')}>Approve</button><button className="btn s d" disabled={r.status==='rejected'} onClick={()=>act('rv'+r.id,()=>api('super/reviews/'+r.id+'/status','POST',{bizId:r.bizId,status:'rejected'}),'reviews')}>Reject</button></div></div>)}{!d.reviews.length&&<p className="mut">No reviews have been submitted.</p>}</section>)}
 
         {tab==='Announcements'&&<div className="sx-cols">
           <form className="card sx-form" onSubmit={send}><div className="sx-card-head"><h2>New announcement</h2></div><p className="mut">Shows in each business dashboard as a live alert and notification, and can also be emailed.</p>
@@ -152,11 +198,11 @@ export default function Super(){
 
         {tab==='Audit log'&&<section className="card"><div className="sx-card-head"><h2>Security and activity history</h2><Export onClick={()=>csv('audit',o.audit||[],[['When',a=>dt(a.at)],['Actor','by'],['Action','action'],['Detail','detail']])}/></div><input placeholder="Filter action, actor or detail…" value={q} onChange={e=>setQ(e.target.value)} aria-label="Filter audit log"/>{(o.audit||[]).filter(a=>((a.action||'')+(a.by||'')+(a.detail||'')).toLowerCase().includes(q.toLowerCase())).map((a,i)=><div className="sx-audit" key={i}><b>{a.action}</b><span>{a.detail}</span><small>{a.by} · {dt(a.at)}</small></div>)}</section>}
 
-        {tab==='Settings'&&<section className="card sx-form"><div className="sx-card-head"><h2>Platform settings</h2></div><p className="mut">Stored in Firebase. Secrets stay in Vercel environment variables and are never shown here.</p>
+        {tab==='Settings'&&<form onSubmit={saveSettings}><fieldset disabled={!!busy} className="card sx-form"><div className="sx-card-head"><h2>Platform settings</h2></div><p className="mut">Stored in Firebase. Secrets stay in Vercel environment variables and are never shown here.</p>
           <label className="sx-check"><input type="checkbox" checked={!!settings.maintenance} onChange={e=>setSettings({...settings,maintenance:e.target.checked})}/> Maintenance mode (temporarily restrict public and owner access)</label>
           <label className="sx-check"><input type="checkbox" checked={settings.publicRegistration!==false} onChange={e=>setSettings({...settings,publicRegistration:e.target.checked})}/> Allow new business applications</label>
-          <div className="sx-fields"><div><label htmlFor="s-trial">Default trial days</label><input id="s-trial" type="number" min="0" max="90" value={settings.defaultTrialDays??7} onChange={e=>setSettings({...settings,defaultTrialDays:Number(e.target.value)})}/></div><div><label htmlFor="s-price">Monthly plan price (XAF)</label><input id="s-price" type="number" min="0" value={settings.monthlyPriceXaf??5000} onChange={e=>setSettings({...settings,monthlyPriceXaf:Number(e.target.value)})}/></div><div><label htmlFor="s-mail">Support email</label><input id="s-mail" value={settings.supportEmail||''} onChange={e=>setSettings({...settings,supportEmail:e.target.value})}/></div></div>
-          <button className="btn" onClick={()=>act('settings',()=>api('super/settings','POST',settings))}>Save platform settings</button></section>}
+          <div className="sx-fields"><div><label htmlFor="s-trial">Default trial days</label><input id="s-trial" required type="number" min="0" max="90" value={settings.defaultTrialDays??7} onChange={e=>setSettings({...settings,defaultTrialDays:e.target.value})}/></div><div><label htmlFor="s-price">Monthly plan price (XAF)</label><input id="s-price" required max="10000000" type="number" min="0" value={settings.monthlyPriceXaf??5000} onChange={e=>setSettings({...settings,monthlyPriceXaf:e.target.value})}/></div><div><label htmlFor="s-mail">Support email</label><input id="s-mail" type="email" maxLength={160} value={settings.supportEmail||''} onChange={e=>setSettings({...settings,supportEmail:e.target.value})}/></div></div>
+          <button className="btn" type="submit">{busy==='settings'?'Saving…':'Save platform settings'}</button></fieldset></form>}
       </main>
     </div>
 

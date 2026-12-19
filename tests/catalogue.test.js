@@ -85,3 +85,33 @@ it('exposes only published offers and trusted images in page metadata',async()=>
     {'@type':'Product',name:'Portrait',image}
   ]);
 });
+
+it('shows a clear profile service list separately from online appointments',async()=>{
+  const description='I do hair installs , sew ins , press on nails and cluster lashes';
+  await set('businesses/studio/description',description);
+  await set('businesses/studio/ai',{info:'Private assistant knowledge',rules:'Other instructions'});
+  const page=await profile();
+  expect(page.services).toEqual([]);
+  expect(page.profileServices).toEqual(['Hair installs','Sew ins','Press on nails','Cluster lashes']);
+  const schema=await offerCatalogue('studio','en',description);
+  expect(schema.itemListElement.map(offer=>offer.itemOffered.name)).toEqual(page.profileServices);
+  for(const offer of schema.itemListElement)expect(offer).not.toHaveProperty('price');
+  expect(await get('services/studio')).toBeNull();
+});
+
+it('respects the owner catalogue, even if every service is hidden',async()=>{
+  await set('businesses/studio/description','We offer cuts, braids and blowouts');
+  await set('services/studio/a',{...item,id:'a',duration:30,active:false});
+  expect(await profile()).toMatchObject({services:[],profileServices:[]});
+  await set('services/studio/a/active',true);
+  expect(await profile()).toMatchObject({services:[{name:item.name,price:item.price}],profileServices:[]});
+});
+
+it('uses French lists and excludes generic descriptions, prices and negative claims',async()=>{
+  await set('businesses/studio/description','Nous proposons tresses, pédicures et soins du visage.');
+  expect((await profile()).profileServices).toEqual(['Tresses','Pédicures','Soins du visage']);
+  for(const description of ['Beauty salon','We do not offer cuts and braids','I do cuts and braids for 5000 XAF','Call for hours, prices and dates.']){
+    await set('businesses/studio/description',description);
+    expect((await profile()).profileServices).toEqual([]);
+  }
+});

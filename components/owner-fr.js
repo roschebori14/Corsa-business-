@@ -1,4 +1,7 @@
 export const ownerFR = {
+  'Contact the business for prices and availability.':'Contactez l’établissement pour connaître les tarifs et les disponibilités.',
+  'Hello, can I get the price and availability for this service?':'Bonjour, quels sont les tarifs et les disponibilités pour cette prestation ?',
+
   'Opening hours':'Horaires d’ouverture',
   'Closed':'Fermé',
   'Breaks (apply every day)':'Pauses quotidiennes',
