@@ -1,4 +1,5 @@
 'use client';
+import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect,useCallback,useRef} from 'react';
 import {Compass,Bell,CalendarDays,CalendarRange,ChevronRight,Copy,ExternalLink,Headset,Layers,LayoutDashboard,LogOut,Menu,MessagesSquare,Settings2,Sparkles,Users,Wallet,X,Clock,Check,Store,Eye} from 'lucide-react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
@@ -24,6 +25,7 @@ const groups=[
 ];
 
 export default function Dash(){
+  const {copyText}=useFeedback();
   const {t,lang}=useLang();
   const [d,setD]=useState(null);
   const [view,setView]=useState({tab:'Overview'});
@@ -49,7 +51,7 @@ export default function Dash(){
   },[key,isActive]);
   const closeTour=useCallback(()=>{
     setStep(null);
-    launcher.current?.focus({preventScroll:true});
+    launcher.current?.focus();
   },[]);
   function guide(i){
     const next=steps[i][0];
@@ -74,7 +76,7 @@ export default function Dash(){
   function open(tab,options={}){
     setStep(null);
     drawer.current?.close();
-    setView({tab,...options});
+    setView(previous=>({tab,...options,alertVisit:(previous.alertVisit||0)+1}));
     window.scrollTo({top:0,behavior:'instant'});
   }
   async function logout(){
@@ -87,11 +89,10 @@ export default function Dash(){
   const link=location.origin+'/b/'+biz.slug;
   const active=biz.status==='active';
   async function copy(){
-    try{
-      await navigator.clipboard.writeText(link);
+    if(await copyText(link)){
       setCopied(true);
       setTimeout(()=>setCopied(false),2000);
-    }catch{window.prompt(t('Copy link'),link)}
+    }
   }
   const navigation=<>
     <div className="rail-top">
@@ -155,7 +156,7 @@ export default function Dash(){
             <span>{t('Your subscription is inactive.')} {t('Customers cannot book until you renew. Open Billing to review your plan.')}</span>
             {tab!=='Billing'&&<button className="inline-action" onClick={()=>open('Billing')}>{t('Billing')}<ChevronRight size={17}/></button>}
           </div>}
-          {step!==null&&<Tour index={step} go={guide} close={closeTour} groups={groups}/>}
+          {step!==null&&<Tour key={step} index={step} go={guide} close={closeTour} groups={groups}/>}
           <div className="tour-targets" onChangeCapture={()=>setStep(null)}>
           {tab!=='Overview'&&<h1>{t(tab)}</h1>}
           {tab==='Overview'&&<Overview open={open} biz={biz} aiOnline={integrations.ai}/>}
@@ -167,7 +168,7 @@ export default function Dash(){
           {tab==='AI Assistant'&&<Assistant biz={biz} reload={load} on={integrations.ai}/>}
           {tab==='Page Analytics'&&<Analytics biz={biz}/>}
           {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={integrations.cloudinary}/>}
-          {tab==='Notifications'&&<><PushSetup/><EmailNotifySetup/><Notifs touring={step!==null} onRead={()=>setUnread(0)}/></>}
+          {tab==='Notifications'&&<><div data-guide="delivery"><PushSetup/></div><EmailNotifySetup/><Notifs key={view.alertVisit} touring={step!==null} onRead={()=>setUnread(0)}/></>}
           {tab==='Billing'&&<Billing touring={step!==null} b={billing} on={integrations.fapshi} reload={load}/>}
           </div>
         </>}
@@ -176,6 +177,7 @@ export default function Dash(){
   </div>;
 }
 function StaffCalendar({biz,start}){
+  const {ask}=useFeedback();
  const {t,lang}=useLang();
  const [staff,setStaff]=useState([]),[data,setData]=useState({bookings:[]}),[date,setDate]=useState(start||today()),[name,setName]=useState(''),[message,setMessage]=useState('');
  const load=async()=>{if(!date)return;const cal=await api('calendar?date='+date+'&days=7');setStaff(cal.staff||[]);setData(cal)};
@@ -186,7 +188,7 @@ function StaffCalendar({biz,start}){
  const days=weekFrom(date);
  return <div style={{display:'grid',gap:16}}>
   <section className="card"><h3 data-guide="team">{t('Team members')}</h3><p className="mut">{t('Create staff profiles and set individual working hours.')}</p><div className="row" style={{flexWrap:'wrap'}}><input style={{flex:'1 1 180px'}} value={name} onChange={e=>setName(e.target.value)} placeholder={t('Staff member name')}/><button className="btn" disabled={!name.trim()} onClick={add}>{t('Add staff')}</button></div>
-   {staff.map(member=><details key={member.id} style={{borderTop:'1px solid var(--line)',padding:'12px 0'}}><summary style={{cursor:'pointer',fontWeight:750}}>{member.name} · {member.active?t('Active'):t('Inactive')}</summary><div style={{display:'grid',gap:7,marginTop:10}}>{DAYS.map(([day,label])=>{const h=member.availability?.[day]||{closed:true};return <div key={day} className="row" style={{flexWrap:'wrap'}}><span style={{width:74}}>{t(label)}</span><input aria-label={label+' opening time'} type="time" style={{width:105}} value={h.open||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'open',e.target.value)}/><input aria-label={label+' closing time'} type="time" style={{width:105}} value={h.close||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'close',e.target.value)}/><label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!h.closed} onChange={e=>updateHours(member,day,'closed',e.target.checked)}/> {t('Closed')}</label></div>})}<div className="row"><button className="btn s g" onClick={async()=>{await api('staff/'+member.id,'PUT',{active:!member.active});await load()}}>{member.active?t('Deactivate'):t('Activate')}</button><button className="btn s d" onClick={async()=>{if(confirm(t('Remove this staff member?'))){try{await api('staff/'+member.id,'DELETE');await load()}catch(e){setMessage(e.message)}}}}>{t('Remove')}</button></div></div></details>)}
+   {staff.map(member=><details key={member.id} style={{borderTop:'1px solid var(--line)',padding:'12px 0'}}><summary style={{cursor:'pointer',fontWeight:750}}>{member.name} · {member.active?t('Active'):t('Inactive')}</summary><div style={{display:'grid',gap:7,marginTop:10}}>{DAYS.map(([day,label])=>{const h=member.availability?.[day]||{closed:true};return <div key={day} className="row" style={{flexWrap:'wrap'}}><span style={{width:74}}>{t(label)}</span><input aria-label={label+' opening time'} type="time" style={{width:105}} value={h.open||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'open',e.target.value)}/><input aria-label={label+' closing time'} type="time" style={{width:105}} value={h.close||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'close',e.target.value)}/><label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!h.closed} onChange={e=>updateHours(member,day,'closed',e.target.checked)}/> {t('Closed')}</label></div>})}<div className="row"><button className="btn s g" onClick={async()=>{await api('staff/'+member.id,'PUT',{active:!member.active});await load()}}>{member.active?t('Deactivate'):t('Activate')}</button><button className="btn s d" onClick={async()=>{if(await ask(t('Remove this staff member?')+' '+member.name,{action:'Remove'})){try{await api('staff/'+member.id,'DELETE');await load()}catch(e){setMessage(e.message)}}}}>{t('Remove')}</button></div></div></details>)}
    {!staff.length&&<p className="mut">{t('No team members yet.')}</p>}
   </section>
   <section className="card"><div className="row" style={{justifyContent:'space-between',flexWrap:'wrap'}}><div><h3>{t('Weekly calendar')}</h3><p className="mut">{t('Assign appointments to staff. Overlapping assignments are blocked.')}</p></div><input aria-label={t('Week starting')} type="date" value={date} onChange={e=>setDate(e.target.value)}/></div>
@@ -195,6 +197,7 @@ function StaffCalendar({biz,start}){
  </div>;
 }
 function Customers(){
+  const {notify}=useFeedback();
   const {t}=useLang();
   const [l,setL]=useState([]),[q,setQ]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
   const load=()=>api('customers').then(setL);useEffect(()=>{load()},[]);
@@ -203,7 +206,7 @@ function Customers(){
   return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))'}}>
     <section className="card"><h3 data-guide="clients">{t('Customers')}</h3><input placeholder={t('Search…')} value={q} onChange={e=>setQ(e.target.value)}/>
     <div style={{overflowX:'auto'}}><table><tbody>{shown.map(c=><tr key={c.key}><td><b>{c.name}</b><br/><span className="mut">{c.phone} {c.email}</span></td><td>{c.bookings} bookings</td>
-    <td><input aria-label={'Notes for '+c.name} defaultValue={c.notes} placeholder={t('Notes')} onBlur={e=>api('customers/'+c.key,'PUT',{notes:e.target.value,status:c.status})}/><button className="btn s g" onClick={()=>openHistory(c)}>{t('Booking history')}</button></td></tr>)}</tbody></table></div>{!shown.length&&<p className="mut">No customers yet.</p>}</section>
+    <td><input aria-label={'Notes for '+c.name} defaultValue={c.notes} placeholder={t('Notes')} onBlur={e=>{const input=e.target,notes=input.value;if(notes!==(input.dataset.saved??input.defaultValue))api('customers/'+c.key,'PUT',{notes,status:c.status}).then(()=>{input.dataset.saved=notes}).catch(e=>notify(e.message,'error'))}}/><button className="btn s g" onClick={()=>openHistory(c)}>{t('Booking history')}</button></td></tr>)}</tbody></table></div>{!shown.length&&<p className="mut">{t('No customers yet.')}</p>}</section>
     {selected&&<section className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{selected.name}</h3><button className="btn s g" onClick={()=>setSelected(null)}>{t('Close')}</button></div><p className="mut">{selected.phone} · {selected.email||''}</p><h4>{t('Booking history')}</h4>{historyBusy?<p>{t('Loading…')}</p>:historyError?<p className="err">{historyError}</p>:history.length?<div style={{overflowX:'auto'}}><table><thead><tr><th>{t('Date')}</th><th>{t('Service')}</th><th>{t('Status')}</th><th>{t('Amount')}</th></tr></thead><tbody>{history.map(b=><tr key={b.id}><td>{b.date}<br/>{b.time}</td><td>{b.serviceName}</td><td>{b.status}</td><td>{xaf(b.price)}</td></tr>)}</tbody></table></div>:<p className="mut">{t('No booking history found.')}</p>}</section>}
   </div>;
 }
@@ -217,19 +220,20 @@ function Messages(){
   return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))'}}>
     <div className="card"><h3 data-guide="chat">{t('Conversations')}</h3>{cs.map(x=><div key={x.id} onClick={()=>setCur(x)} style={{cursor:'pointer',padding:'8px 0',borderBottom:'1px solid var(--line)'}}>
       <b>{x.customerName}</b> {x.needsAttention&&<span className="pill pending">needs you</span>} {x.unread>0&&<span className="pill confirmed">{x.unread}</span>} <span className="pill">{x.mode}</span><br/><span className="mut">{x.lastText}</span></div>)}
-      {!cs.length&&<p className="mut">No conversations yet.</p>}</div>
+      {!cs.length&&<p className="mut">{t('No conversations yet.')}</p>}</div>
     {c&&<div className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{c.customerName}</h3>
-      <button className="btn s g" onClick={async()=>{await api(`conversations/${c.id}/mode`,'POST',{mode:c.mode==='ai'?'human':'ai'});loadC()}}>{c.mode==='ai'?'Take over (pause AI)':'Hand back to AI'}</button></div>
+      <button className="btn s g" onClick={async()=>{await api(`conversations/${c.id}/mode`,'POST',{mode:c.mode==='ai'?'human':'ai'});loadC()}}>{t(c.mode==='ai'?'Take over (pause AI)':'Hand back to AI')}</button></div>
       <div className="chat">{ms.map(m=><div key={m.id} className={'m '+m.from}>{m.text}</div>)}</div>
       <div className="row" style={{marginTop:8}}><input style={{flex:1}} value={draft} onChange={e=>setDraft(e.target.value)} placeholder={t('Reply manually…')}/>
       <button className="btn" onClick={async()=>{if(!draft.trim())return;await api(`conversations/${c.id}/reply`,'POST',{text:draft});setDraft('');loadC()}}>{t('Send')}</button></div></div>}</div>;
 }
 function Profile({biz,reload,cloud}){
+  const {notify}=useFeedback();
   const {t}=useLang();
-  const [p,setP]=useState({...biz,hours:biz.hours||{},breaks:biz.breaks||[],closedDates:biz.closedDates||[]}),[ok,setOk]=useState(''),[publicSlug,setPublicSlug]=useState(biz.slug||''),[urlBusy,setUrlBusy]=useState(false),[urlMessage,setUrlMessage]=useState(''),[gateway,setGateway]=useState({apiUser:'',apiKey:'',baseUrl:'https://sandbox.fapshi.com'}),[gatewayStatus,setGatewayStatus]=useState({configured:false,enabled:false,encryptionReady:false}),[gatewayMessage,setGatewayMessage]=useState('');
+  const [p,setP]=useState({...biz,hours:biz.hours||{},breaks:biz.breaks||[],closedDates:biz.closedDates||[]}),[publicSlug,setPublicSlug]=useState(biz.slug||''),[urlBusy,setUrlBusy]=useState(false),[urlMessage,setUrlMessage]=useState(''),[gateway,setGateway]=useState({apiUser:'',apiKey:'',baseUrl:'https://sandbox.fapshi.com'}),[gatewayStatus,setGatewayStatus]=useState({configured:false,enabled:false,encryptionReady:false}),[gatewayMessage,setGatewayMessage]=useState('');
   const s=k=>e=>setP({...p,[k]:e.target.value}),h=(d,k,v)=>setP({...p,hours:{...p.hours,[d]:{...p.hours[d],[k]:v}}});
   useEffect(()=>{api('payment-gateway').then(setGatewayStatus).catch(()=>{})},[biz.id]);
-  const up=k=>async e=>{try{const u=await uploadImage(e.target.files[0],biz.id);setP(x=>({...x,[k]:u}))}catch(x){alert(x.message)}};
+  const up=k=>async e=>{try{const u=await uploadImage(e.target.files[0],biz.id);setP(x=>({...x,[k]:u}))}catch(x){notify(t(x.message),'error')}};
   return <div className="card"><h3>{t('Business profile')}</h3>
     <div className="grid"><div><label>{t('Business name')}</label><input value={p.name||''} onChange={s('name')}/></div><div><label>{t('Category')}</label><input value={p.category||''} onChange={s('category')}/></div>
     <div><label>Phone / WhatsApp</label><input value={p.phone||''} onChange={s('phone')}/></div><div><label>Contact email</label><input value={p.email||''} onChange={s('email')}/></div></div>
@@ -248,24 +252,52 @@ function Profile({biz,reload,cloud}){
     <section className="card" style={{margin:'16px 0',background:'#f8fafc'}}><h4>{t('Online Mobile Money payments')}</h4><p className="mut">{t('Connect your own Fapshi service. Credentials are encrypted before storage and are never returned to the browser. Start with Sandbox.')}</p><p className="mut">{t('Status:')} {gatewayStatus.enabled?t('Enabled'):gatewayStatus.configured?t('Configured but disabled'):t('Not configured')}</p><div className="grid"><div><label>{t('Fapshi API user')}</label><input autoComplete="off" value={gateway.apiUser} onChange={e=>setGateway(v=>({...v,apiUser:e.target.value}))}/></div><div><label>{t('Fapshi API key')}</label><input type="password" autoComplete="new-password" value={gateway.apiKey} onChange={e=>setGateway(v=>({...v,apiKey:e.target.value}))}/></div><div><label>{t('Environment')}</label><select value={gateway.baseUrl} onChange={e=>setGateway(v=>({...v,baseUrl:e.target.value}))}><option value="https://sandbox.fapshi.com">{t('Sandbox')}</option><option value="https://live.fapshi.com">{t('Live')}</option></select></div></div><div className="row" style={{marginTop:10,flexWrap:'wrap'}}><button className="btn s" disabled={!gateway.apiUser.trim()||!gateway.apiKey.trim()||!gatewayStatus.encryptionReady} onClick={async()=>{setGatewayMessage('');try{await api('payment-gateway','PUT',gateway);setGatewayStatus(v=>({...v,configured:true,enabled:true}));setGateway({apiUser:'',apiKey:'',baseUrl:gateway.baseUrl});setGatewayMessage(t('Payment service saved securely.'))}catch(e){setGatewayMessage(e.message)}}}>{t('Save payment service')}</button><button className="btn s d" onClick={async()=>{try{await api('payment-gateway','DELETE',{});setGatewayStatus(v=>({...v,configured:false,enabled:false}));setGatewayMessage(t('Online payments disabled.'))}catch(e){setGatewayMessage(e.message)}}}>{t('Disable online payments')}</button></div>{!gatewayStatus.encryptionReady&&<p className="err">{t('CORSA has not configured the encryption key required to store merchant credentials safely.')}</p>}{gatewayMessage&&<p role="status">{gatewayMessage}</p>}</section><label>{t('Description')}</label><textarea value={p.description||''} onChange={s('description')}/><label>Policies</label><textarea value={p.policies||''} onChange={s('policies')}/>
     <div className="grid"><div><label>Logo {!cloud&&'(Cloudinary not configured)'}</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('logo')}/>{p.logo&&<img src={p.logo} height="50"/>}</div>
     <div><label>Cover image</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('cover')}/>{p.cover&&<img src={p.cover} height="50"/>}</div></div>
-    <h4 data-guide="hours">Opening hours</h4>{DAYS.map(([k,n])=>{const x=p.hours[k]||{};return <div className="row" key={k} style={{marginBottom:4}}><span style={{width:90}}>{n}</span>
-      <input type="time" style={{width:120}} value={x.open||''} onChange={e=>h(k,'open',e.target.value)}/><input type="time" style={{width:120}} value={x.close||''} onChange={e=>h(k,'close',e.target.value)}/>
-      <label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!x.closed} onChange={e=>h(k,'closed',e.target.checked)}/> closed</label></div>})}
-    <h4>Breaks (apply every day)</h4>{p.breaks.map((b,i)=><div className="row" key={i}><input type="time" style={{width:120}} value={b.start} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,start:e.target.value}:x)})}/>
+    <h4 data-guide="hours">{t('Opening hours')}</h4>{DAYS.map(([k,n])=>{const x=p.hours[k]||{};return <div className="row" key={k} style={{marginBottom:4}}><span style={{width:90}}>{t(n)}</span>
+      <input type="time" aria-label={t(n)+' · '+t('Opens')} style={{width:120}} value={x.open||''} onChange={e=>h(k,'open',e.target.value)}/><input type="time" aria-label={t(n)+' · '+t('Closes')} style={{width:120}} value={x.close||''} onChange={e=>h(k,'close',e.target.value)}/>
+      <label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!x.closed} onChange={e=>h(k,'closed',e.target.checked)}/>{' '}{t('Closed')}</label></div>})}
+    <h4>{t('Breaks (apply every day)')}</h4>{p.breaks.map((b,i)=><div className="row" key={i}><input type="time" style={{width:120}} value={b.start} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,start:e.target.value}:x)})}/>
       <input type="time" style={{width:120}} value={b.end} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,end:e.target.value}:x)})}/><button className="btn s d" onClick={()=>setP({...p,breaks:p.breaks.filter((_,j)=>j!==i)})}>×</button></div>)}
-    <button className="btn s g" onClick={()=>setP({...p,breaks:[...p.breaks,{start:'12:00',end:'13:00'}]})}>+ Break</button>
-    <label>Holidays / unavailable dates (comma separated, YYYY-MM-DD)</label><input value={p.closedDates.join(',')} onChange={e=>setP({...p,closedDates:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/>
-    <div className="grid"><div><label>Slot interval (minutes)</label><input type="number" value={p.slotStep||30} onChange={e=>setP({...p,slotStep:Number(e.target.value)})}/></div><div><label>Business timezone (UTC offset)</label><select value={p.timezoneOffsetMin??60} onChange={e=>setP({...p,timezoneOffsetMin:Number(e.target.value)})}>{[[-300,'UTC−05:00'],[-240,'UTC−04:00'],[-60,'UTC−01:00'],[0,'UTC±00:00'],[60,'UTC+01:00 · Cameroon'],[120,'UTC+02:00'],[180,'UTC+03:00'],[240,'UTC+04:00'],[300,'UTC+05:00'],[330,'UTC+05:30'],[480,'UTC+08:00'],[540,'UTC+09:00']].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></div>
-    <div><label>New bookings</label><select value={p.autoApprove===false?'manual':'auto'} onChange={e=>setP({...p,autoApprove:e.target.value==='auto'})}><option value="auto">Approve automatically</option><option value="manual">I approve manually</option></select></div>
-    <div><label>Email alerts</label><select value={p.notifyEmail===false?'no':'yes'} onChange={e=>setP({...p,notifyEmail:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div>
-    <div><label>Weekly page traffic report (Mondays)</label><select value={p.notifyDigest===false?'no':'yes'} onChange={e=>setP({...p,notifyDigest:e.target.value==='yes'})}><option value="yes">On</option><option value="no">Off</option></select></div>
-    <div><label>Email clients about their bookings</label><select value={p.notifyClientEmails===false?'no':'yes'} onChange={e=>setP({...p,notifyClientEmails:e.target.value==='yes'})}><option value="yes">On (confirmations and receipts)</option><option value="no">Off</option></select></div></div>
-    <p><button className="btn" onClick={async()=>{try{const {id,slug,ai,...rest}=p;await api('biz','PUT',rest);setOk(t('Saved'));reload()}catch(e){setOk('');alert(e.message)}}}>{t('Save')}</button> <span className="ok">{ok}</span></p></div>;
+    <button className="btn s g" onClick={()=>setP({...p,breaks:[...p.breaks,{start:'12:00',end:'13:00'}]})}>+ {t('Break')}</button>
+    <label>{t('Holidays / unavailable dates (comma separated, YYYY-MM-DD)')}</label><input value={p.closedDates.join(',')} onChange={e=>setP({...p,closedDates:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/>
+    <div className="grid"><div><label>{t('Slot interval (minutes)')}</label><input type="number" value={p.slotStep||30} onChange={e=>setP({...p,slotStep:Number(e.target.value)})}/></div><div><label>{t('Business timezone (UTC offset)')}</label><select value={p.timezoneOffsetMin??60} onChange={e=>setP({...p,timezoneOffsetMin:Number(e.target.value)})}>{[[-300,'UTC−05:00'],[-240,'UTC−04:00'],[-60,'UTC−01:00'],[0,'UTC±00:00'],[60,'UTC+01:00 · Cameroon'],[120,'UTC+02:00'],[180,'UTC+03:00'],[240,'UTC+04:00'],[300,'UTC+05:00'],[330,'UTC+05:30'],[480,'UTC+08:00'],[540,'UTC+09:00']].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></div>
+    <div><label>{t('New bookings')}</label><select value={p.autoApprove===false?'manual':'auto'} onChange={e=>setP({...p,autoApprove:e.target.value==='auto'})}><option value="auto">{t('Approve automatically')}</option><option value="manual">{t('I approve manually')}</option></select></div>
+    <div><label>{t('Email alerts')}</label><select value={p.notifyEmail===false?'no':'yes'} onChange={e=>setP({...p,notifyEmail:e.target.value==='yes'})}><option value="yes">{t('On')}</option><option value="no">{t('Off')}</option></select></div>
+    <div><label>{t('Weekly page traffic report (Mondays)')}</label><select value={p.notifyDigest===false?'no':'yes'} onChange={e=>setP({...p,notifyDigest:e.target.value==='yes'})}><option value="yes">{t('On')}</option><option value="no">{t('Off')}</option></select></div>
+    <div><label>{t('Email clients about their bookings')}</label><select value={p.notifyClientEmails===false?'no':'yes'} onChange={e=>setP({...p,notifyClientEmails:e.target.value==='yes'})}><option value="yes">{t('On (confirmations and receipts)')}</option><option value="no">{t('Off')}</option></select></div></div>
+    <p><button className="btn" onClick={async()=>{try{const {id,slug,ai,...rest}=p;await api('biz','PUT',rest);notify(t('Saved'));reload()}catch(e){notify(t(e.message),'error')}}}>{t('Save')}</button></p></div>;
 }
 function Notifs({onRead,touring}){
   const {t}=useLang();
-  const [l,setL]=useState([]);useEffect(()=>{api('notifications').then(x=>{setL(x);if(!touring)api('notifications/read','POST').then(onRead).catch(()=>{})})},[]);
-  return <div className="card"><h3 data-guide="alerts">{t('Notifications')}</h3>{l.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}{!l.length&&<p className="mut">Nothing yet.</p>}</div>;
+  const [rows,setRows]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [retry,retryLoad]=useState(0);
+  const preview=useRef(touring);
+  async function markRead(){
+    setBusy(true);setError('');
+    try{
+      await api('notifications/read','POST');
+      setRows(list=>list?.map(n=>({...n,read:true})));
+      onRead();
+    }catch(e){setError(e.message)}
+    finally{setBusy(false)}
+  }
+  useEffect(()=>{
+    let current=true;
+    api('notifications').then(list=>{
+      if(!current)return;
+      setRows(list);
+      if(!preview.current&&list.some(n=>!n.read))markRead();
+    }).catch(e=>{if(current)setError(e.message)});
+    return ()=>{current=false};
+  },[retry]);
+  return <div className="card">
+    <div className="panel-title">
+      <h3>{t('Notifications')}</h3>
+      {!touring&&rows?.some(n=>!n.read)&&<button disabled={busy} className="btn s g" onClick={markRead}>{t('Mark all as read')}</button>}
+    </div>
+    {error&&<p role="alert" className="err">{error} {!rows&&<button className="btn s g" onClick={()=>{setError('');retryLoad(n=>n+1)}}>{t('Try again')}</button>}</p>}
+    {rows?.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}
+    {!error&&!rows?.length&&<p className="mut">{t(rows?'Nothing yet.':'Loading…')}</p>}
+  </div>;
 }
 function Billing({b,on,reload,touring}){
   const {t}=useLang();

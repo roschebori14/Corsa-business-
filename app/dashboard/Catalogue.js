@@ -1,4 +1,5 @@
 'use client';
+import {useFeedback} from '@/components/Feedback';
 import {useEffect,useRef,useState} from 'react';
 import {ImagePlus,Package,CalendarDays,Pencil,Trash2} from 'lucide-react';
 import {useLang} from '@/components/i18n';
@@ -21,6 +22,7 @@ export default function Catalogue({bizId}){
 }
 
 function Collection({kind,bizId}){
+  const {ask}=useFeedback();
   const {t}=useLang();
   const service=kind==='services';
   const [items,setItems]=useState(null),[retry,reload]=useState(0);
@@ -69,7 +71,7 @@ function Collection({kind,bizId}){
     finally{setBusy(false)}
   }
   async function remove(item){
-    if(!confirm(t('Delete this listing?')+' '+item.name))return;
+    if(!await ask(t('Delete this listing?')+' '+item.name,{action:'Delete'}))return;
     setBusy(true);setError('');setNotice('');
     try{
       await api(kind+'/'+item.id,'DELETE');

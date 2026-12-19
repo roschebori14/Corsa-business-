@@ -1,4 +1,5 @@
 'use client';
+import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
@@ -7,6 +8,7 @@ import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLi
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
+  const {copyText}=useFeedback();
   const {t}=useLang();const pathname=usePathname();
   const [selectedService,selectService]=useState('');
   const [b,setB]=useState(null),[nf,setNf]=useState(false);
@@ -52,7 +54,7 @@ export default function BizClient({slug}){
         </div>
         <div className="profile-hero-actions">{hasServices&&b.open&&<button className="btn profile-book-cta" onClick={()=>book()}>{t('Book an appointment')} ↓</button>}
           {hasProducts&&<a className="btn profile-book-cta" href="#products">{t('Products')} ↓</a>}
-          <button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(location.href)}}>{t('Share page')}</button></div>
+          <button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else copyText(location.href)}}>{t('Share page')}</button></div>
       </div>
     </div>
     <div className="wrap profile-layout">
@@ -139,6 +141,7 @@ function Book({b,slug,serviceId,selectService}){
 }
 
 function ChatMessageText({text}){
+  const {copyText}=useFeedback();
   const [copied,setCopied]=useState('');
   const source=String(text||'');
   const pattern=/(https?:\/\/[^\s<>"']+|\/api\/public\/[^\s<>"']+)/g;
@@ -153,8 +156,9 @@ function ChatMessageText({text}){
     parts.push(<span className="corsa-chat-link-card" key={key}>
       <a href={url} target="_blank" rel="noopener noreferrer" className="corsa-chat-link-open"><ExternalLink size={14}/>{label}</a>
       <button type="button" className="corsa-chat-link-copy" onClick={async()=>{
-        try{await navigator.clipboard.writeText(new URL(url,location.origin).href);setCopied(key);setTimeout(()=>setCopied(x=>x===key?'':x),1800)}
-        catch{const field=document.createElement('textarea');field.value=new URL(url,location.origin).href;document.body.appendChild(field);field.select();try{document.execCommand('copy');setCopied(key)}finally{field.remove()}}
+        if(await copyText(new URL(url,location.origin).href)){
+          setCopied(key);setTimeout(()=>setCopied(x=>x===key?'':x),1800);
+        }
       }} aria-label="Copy secure link">{copied===key?'Copied':<><Copy size={13}/>Copy link</>}</button>
     </span>);
     last=match.index+url.length;
@@ -165,6 +169,7 @@ function ChatMessageText({text}){
 }
 
 function Chat({slug,name}){
+  const {ask}=useFeedback();
   const {t}=useLang();
   const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
   const cid=useRef(null),token=useRef(null),end=useRef(null),input=useRef(null),loaded=useRef(false);
@@ -184,9 +189,9 @@ function Chat({slug,name}){
     load();return()=>{live=false};
   },[open,slug]);
   useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth',block:'end'})},[ms,busy]);
-  function clearConversation(){
+  async function clearConversation(){
     if(busy)return;
-    const confirmed=window.confirm(t('Clear this conversation on this device? Previous messages will remain in the business inbox.'));
+    const confirmed=await ask(t('Clear this conversation on this device? Previous messages will remain in the business inbox.'),{action:'Clear chat'});
     if(!confirmed)return;
     try{
       localStorage.removeItem('chat_'+slug);

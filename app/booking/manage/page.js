@@ -1,9 +1,11 @@
 'use client';
+import {useFeedback} from '@/components/Feedback';
 import {useEffect,useState} from 'react';
 import {Download,CalendarClock,Ban} from 'lucide-react';
 import OwnerBrand from '@/components/OwnerBrand';
 import './manage.css';
 export default function ManageBooking(){
+  const {ask}=useFeedback();
   const [params,setParams]=useState({slug:'',id:'',token:''});
   const {slug,id,token}=params;
   const [booking,setBooking]=useState(null),[date,setDate]=useState(''),[time,setTime]=useState(''),[slots,setSlots]=useState([]),[message,setMessage]=useState('Loading booking…'),[busy,setBusy]=useState(false),[paymentBusy,setPaymentBusy]=useState(false);
@@ -46,7 +48,7 @@ export default function ManageBooking(){
             <label htmlFor="mg-date">New date</label><input id="mg-date" type="date" value={date} min={new Date().toISOString().slice(0,10)} onChange={e=>{setDate(e.target.value);setTime('')}}/>
             <label htmlFor="mg-time">Available time</label><select id="mg-time" value={time} onChange={e=>setTime(e.target.value)}><option value="">Choose a time</option>{slots.map(x=><option key={x}>{x}</option>)}</select>
             <div className="mg-actions"><button className="btn" disabled={busy||!time} onClick={()=>act('reschedule',{date,time})}>Reschedule booking</button>
-            <button className="btn g mg-danger" disabled={busy} onClick={()=>{if(confirm('Cancel this booking?'))act('cancel')}}><Ban size={16} aria-hidden="true"/> Cancel booking</button></div>
+            <button className="btn g mg-danger" disabled={busy} onClick={async()=>{if(await ask('Cancel this booking?',{action:'Cancel booking'}))act('cancel')}}><Ban size={16} aria-hidden="true"/> Cancel booking</button></div>
           </section>}
         </>:null}
         <p className="mg-msg" role="status" aria-live="polite">{message}</p>
