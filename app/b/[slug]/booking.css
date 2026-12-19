@@ -77,7 +77,7 @@
 .public-listings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .public-listings article {display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden;overflow-wrap:anywhere;padding:18px;background:linear-gradient(145deg,#f1faf8,#fff 65%);border:1px solid #d6e6e5;border-radius:16px;box-shadow:0 3px 10px #10294306}
 .listing-photo {display:block;margin:-18px -18px 0;background:#f5f8fb;border-bottom:1px solid #e3ecec}
-.listing-photo img {display:block;width:100%;aspect-ratio:4/3;object-fit:contain;cursor:zoom-in}
+.listing-photo img {display:block;width:100%;aspect-ratio:16/9;object-fit:cover;cursor:zoom-in}
 .listing-symbol {display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#dcf2ed;color:#08756d}
 .listing-info {flex:1}
 .listing-info h3 {font-size:19px;font-weight:750;color:#142e46;line-height:1.25;margin:0;letter-spacing:-.025em}
@@ -97,7 +97,7 @@
  .public-listings {gap:10px}
  .public-listings article {gap:11px;padding:11px;border-radius:13px}
  .listing-photo {margin:-11px -11px 0}
- .listing-photo img {aspect-ratio:1}
+ .listing-photo img {aspect-ratio:16/9}
  .listing-symbol {width:35px;height:35px;border-radius:10px}
  .listing-symbol svg {width:18px}
  .listing-info h3 {font-size:16px}
