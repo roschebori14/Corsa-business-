@@ -100,7 +100,6 @@ export default function Access({register}) {
     if (busy) return;
     setError(''); setNotice('');
     if (register && !last) {
-      if (!file) return setError(t('Add your business logo to continue.'));
       if(step===1&&!['momo','orange'].some(k=>form.paymentMethods?.[k]?.enabled))return setError(t('Enable at least one payment method.'));
       for (const input of e.currentTarget.querySelectorAll('[required]')) {
         if (!input.value.trim()) {
@@ -118,7 +117,7 @@ export default function Access({register}) {
         location.assign(result.role==='super'?'/super':'/dashboard');
         return;
       }
-      const logo = uploaded || await uploadImage(file);
+      const logo = file ? uploaded || await uploadImage(file) : '';
       setUploaded(logo);
       const {info,rules,style,answer0,answer1,answer2,...business} = form;
       const result = await api('auth/register','POST',{
@@ -168,8 +167,9 @@ export default function Access({register}) {
             <label className="access-upload">
               <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" onChange={chooseFile}/>
               {preview?<img alt="" src={preview}/>:<span><ImagePlus size={23}/></span>}
-              <div>{t(file?'Change logo':'Upload business logo')}<small>{t('JPG, PNG or WebP up to 5 MB')}</small></div>
+              <div>{t(file?'Change logo':'Business logo (optional)')}<small>{t('JPG, PNG or WebP up to 5 MB')}</small></div>
             </label>
+            {file&&<button className="btn s g" type="button" onClick={()=>{setFile(null);setUploaded('');setPreview('');setError('')}}>{t('Remove logo')}</button>}
             <label>{t('Business name')}<input required maxLength={100} autoComplete="organization" {...field('businessName')} placeholder={t('e.g. Studio Lumière')}/></label>
             <label>{t('Category')}<select required {...field('category')}><option value="">{t('Choose category')}</option>{categories.map(c=><option key={c} value={c}>{t(c)}</option>)}</select></label>
             <label>{t('Business description')}<textarea required maxLength={1500} {...field('description')} placeholder={t('What do you offer and who do you serve?')}/></label>

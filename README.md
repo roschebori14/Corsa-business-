@@ -295,3 +295,11 @@ Do not include passwords, private keys, access tokens, customer personal data or
 - **E-mails (Resend):** branded HTML e-mails (`lib/email-templates.js`) go to clients on booking, confirmation, cancellation/rejection, completion and the day-before reminder, and to owners for new bookings and a Monday weekly traffic report. Requires `RESEND_API_KEY` and `EMAIL_FROM`. Owners can switch alerts, the weekly report and client e-mails off in *Profile & Hours*.
 - **Page analytics:** the public page records views, unique visitors (per browser session), traffic source, device, booking starts and contact clicks. Owners see them under *Page Analytics* in the dashboard (7/30/90 days).
 - The cron in `vercel.json` (`/api/cron/reminders`, daily) also sends the Monday weekly report.
+
+### Guided owner tour and rollout
+
+Active owners see the guide once per business on each browser. The compass in the dashboard opens it again at the current section. Use the step picker to move to a topic, **Show me** to focus the panel, and **Escape** or the close button to dismiss it. Editing a field ends the tour. The controls do not submit forms, acknowledge notifications or start payments. The guide does not auto-open on payment returns.
+
+Before releasing these changes, verify email delivery in the production environment. New production registrations need a configured email provider. Customer accounts without a recorded verification date must use **Resend verification link** and verify their address before accessing booking history. Existing sessions require a new login. New or changed passwords must fit bcrypt’s 72-byte limit.
+
+Health monitoring can read the basic status at `/api/health`. Detailed diagnostics now require the cron secret in the HTTP Authorization bearer header. Remove any older query-string secrets from monitoring configuration and rotate them. Keep detailed results private. Confirm the live database rules match `database.rules.json` and the production service account has only the permissions it needs.

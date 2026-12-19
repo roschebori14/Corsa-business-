@@ -121,3 +121,6 @@
   .lp.js [data-reveal]{opacity:1;transform:none;transition:none}
   .lp-btn,.lp-steps li,.lp-feats li>span,.lp-head{transition:none}.lp-btn:hover,.lp-steps li:hover,.lp-feats li:hover>span{transform:none}
 }
+
+.lp .lp-tour-start {display:inline-block;color:#adf5db;font-weight:650;text-decoration:underline;text-underline-offset:4px;padding-top:18px}
+.lp #how {scroll-margin-top:72px}

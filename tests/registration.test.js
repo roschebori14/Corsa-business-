@@ -33,7 +33,9 @@ it('saves editable FAQs and handles exact customer questions without a model cal
   expect(biz.ai).toMatchObject({enabled:true,info:assistant.info,rules:assistant.rules,style:assistant.style});
   expect(biz.ai.extra).toBeUndefined();
   expect(biz.ai.faqs).toHaveLength(3);
-  expect(await runAssistant(biz,[],[],' HOW can I pay ?')).toEqual({manual:true,reply:'Cash only.'});
+  expect(biz.ai.faqs[1].a).toBe('Cash only.');
+  expect(await runAssistant({...biz,paymentMethods:{}},[],[],' HOW can I pay ?')).toEqual({manual:true,reply:'Cash only.'});
+  expect(await runAssistant(biz,[],[],' What should I bring?')).toEqual({manual:true,reply:'Bring a photo.'});
 });
 
 it('rejects registration without at least one valid customer payment method', async () => {
@@ -55,5 +57,17 @@ it('stores configured customer payment methods on the business', async()=>{
 it('stores French starter questions for French applications', async () => {
   await register({...assistant,locale:'fr',answers:['Oui','En espèces','Une photo']});
   const [biz] = await list('businesses');
-  expect(await runAssistant(biz,[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
+  expect(biz.ai.faqs[1].q).toBe('Comment puis-je payer ?');
+  expect(await runAssistant({...biz,paymentMethods:{}},[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
+});
+
+it.each([undefined, '', '  '])('allows registration without a logo (%#)', async logo=>{
+  const result=await call(routes,'POST','auth/register',{body:{...business,assistant,logo}});
+  expect(result.status).toBe(200);
+  expect(await list('businesses')).toMatchObject([{logo:'',status:'pending'}]);
+});
+it.each(['http://example.org/logo.jpg','javascript:alert(1)',{}])('rejects an invalid supplied logo (%#)',async logo=>{
+  const result=await call(routes,'POST','auth/register',{body:{...business,assistant,logo}});
+  expect(result.status).toBe(400);
+  expect(await list('businesses')).toHaveLength(0);
 });

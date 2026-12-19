@@ -44,7 +44,7 @@ export default function CustomerAccount(){
        {mode==='register'&&<p className="customer-form-note">{t('Use at least 10 characters. Keep your password private.')}</p>}
        {error&&<p className="customer-error" role="alert">{error}</p>}{notice&&<p className="customer-notice" role="status">{notice}</p>}
        <button className="customer-btn primary full" type="submit" disabled={busy}>{busy?t('Please wait…'):mode==='register'?t('Create customer account'):t('Sign in')}<ArrowRight size={17}/></button>
-      </form>{mode==='login'&&<p className="customer-auth-foot">{t('New to CORSA?')} <button type="button" onClick={()=>{setMode('register');setError('')}}>{t('Create an account')}</button></p>}
+      </form>{mode==='login'&&form.email&&<button className="customer-text-button" type="button" onClick={resendVerification} disabled={busy}>{t('Resend verification link')}</button>}{mode==='login'&&<p className="customer-auth-foot">{t('New to CORSA?')} <button type="button" onClick={()=>{setMode('register');setError('')}}>{t('Create an account')}</button></p>}
      </>}
     </section>
    </div>}

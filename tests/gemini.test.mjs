@@ -45,7 +45,7 @@ test('uses supported stable defaults and ignores retired or latest model overrid
 test('tries the next Gemini model after a generic invalid-argument 400',async()=>{
   const seen=[];
   const fetchImpl=async url=>{
-    const model=url.match(/models\\/([^:]+)/)[1];seen.push(model);
+    const model=url.match(/models\/([^:]+)/)[1];seen.push(model);
     return model==='first'?fail(400,'Request contains an invalid argument.'):ok('{"reply":"working"}');
   };
   const result=await callGemini({...base,models:['first','second'],fetchImpl});

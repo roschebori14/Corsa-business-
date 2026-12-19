@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {Bell,CalendarDays,CalendarRange,ChevronRight,Copy,ExternalLink,Headset,Layers,LayoutDashboard,LogOut,Menu,MessagesSquare,Settings2,Sparkles,Users,Wallet,X,Clock,Check,Store,Eye} from 'lucide-react';
+import {Compass,Bell,CalendarDays,CalendarRange,ChevronRight,Copy,ExternalLink,Headset,Layers,LayoutDashboard,LogOut,Menu,MessagesSquare,Settings2,Sparkles,Users,Wallet,X,Clock,Check,Store,Eye} from 'lucide-react';
 import {api,uploadImage,xaf,today} from '@/lib/client';
 import {weekFrom} from '@/lib/agenda';
 import {useLang,LanguageSwitch} from '@/components/i18n';
@@ -8,21 +8,23 @@ import PushSetup from '@/components/PushSetup';
 import EmailNotifySetup from '@/components/EmailNotifySetup';
 import OwnerBrand from '@/components/OwnerBrand';
 import Bookings from './Bookings';
+import Catalogue from './Catalogue';
 import Assistant from './Assistant';
 import Overview from './Overview';
 import Analytics from './Analytics';
 import LiveAlerts from './LiveAlerts';
 import './dashboard.css';
+import Tour,{steps} from './Tour';
 
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
 const groups=[
-  ['Workspace', [['Overview',LayoutDashboard],['Bookings',CalendarDays],['Staff & Calendar',CalendarRange],['Services',Layers],['Customers',Users]]],
+  ['Workspace', [['Overview',LayoutDashboard],['Bookings',CalendarDays],['Staff & Calendar',CalendarRange],['Products & services',Layers],['Customers',Users]]],
   ['Communication', [['Messages',MessagesSquare],['AI Assistant',Sparkles],['Notifications',Bell]]],
   ['Business', [['Page Analytics',Eye],['Profile & Hours',Settings2],['Billing',Wallet]]]
 ];
 
 export default function Dash(){
-  const {t}=useLang();
+  const {t,lang}=useLang();
   const [d,setD]=useState(null);
   const [view,setView]=useState({tab:'Overview'});
   const [unread,setUnread]=useState(0);
@@ -30,6 +32,31 @@ export default function Dash(){
   const [copied,setCopied]=useState(false);
   const drawer=useRef(null);
   const {tab}=view;
+  const [step,setStep]=useState(null);
+  const launcher=useRef(null);
+  const key=d?.biz?.id?'corsa-owner-tour-v2:'+d.biz.id:null;
+  const isActive=d?.biz?.status==='active';
+  useEffect(()=>{
+    if(!key||!isActive)return;
+    const query=new URLSearchParams(location.search);
+    if(query.has('paid')||query.has('transId'))return;
+    try{
+      if(!localStorage.getItem(key)){
+        localStorage.setItem(key,'seen');
+        setStep(0);
+      }
+    }catch{/* The compass still works when browser storage is disabled. */}
+  },[key,isActive]);
+  const closeTour=useCallback(()=>{
+    setStep(null);
+    launcher.current?.focus({preventScroll:true});
+  },[]);
+  function guide(i){
+    const next=steps[i][0];
+    if(next!==tab)open(next);
+    else window.scrollTo({top:0,behavior:'instant'});
+    setStep(i);
+  }
   const load=useCallback(async()=>{
     setError('');
     try{
@@ -45,6 +72,7 @@ export default function Dash(){
     load();
   },[load]);
   function open(tab,options={}){
+    setStep(null);
     drawer.current?.close();
     setView({tab,...options});
     window.scrollTo({top:0,behavior:'instant'});
@@ -100,6 +128,11 @@ export default function Dash(){
         <button className="icon-btn mobile-control" aria-label={t('Open menu')} onClick={()=>drawer.current.showModal()}><Menu size={21}/></button>
         <span>{biz.name}</span>
         {active&&<>
+          <button className="tour-launch" ref={launcher} type="button" aria-expanded={step!==null}
+            aria-label={lang==='fr'?'Visite guidée':'Guided tour'} title={lang==='fr'?'Visite guidée':'Guided tour'}
+            onClick={()=>step===null?guide(Math.max(0,steps.findIndex(row=>row[0]===tab))):closeTour()}>
+            <Compass size={18}/><span>{lang==='fr'?'Visite':'Tour'}</span>
+          </button>
           <button className="btn g s" onClick={copy} title={t('Copy link')} aria-label={t(copied?'Copied':'Copy link')}>
             {copied?<Check size={16}/>:<Copy size={16}/>}<span>{t(copied?'Copied':'Copy link')}</span>
           </button>
@@ -122,18 +155,21 @@ export default function Dash(){
             <span>{t('Your subscription is inactive.')} {t('Customers cannot book until you renew. Open Billing to review your plan.')}</span>
             {tab!=='Billing'&&<button className="inline-action" onClick={()=>open('Billing')}>{t('Billing')}<ChevronRight size={17}/></button>}
           </div>}
+          {step!==null&&<Tour index={step} go={guide} close={closeTour} groups={groups}/>}
+          <div className="tour-targets" onChangeCapture={()=>setStep(null)}>
           {tab!=='Overview'&&<h1>{t(tab)}</h1>}
           {tab==='Overview'&&<Overview open={open} biz={biz} aiOnline={integrations.ai}/>}
           {tab==='Bookings'&&<Bookings initial={view}/>}
           {tab==='Staff & Calendar'&&<StaffCalendar biz={biz} start={view.date}/>}
-          {tab==='Services'&&<Services/>}
+          {tab==='Products & services'&&<Catalogue bizId={biz.id}/>}
           {tab==='Customers'&&<Customers/>}
           {tab==='Messages'&&<Messages/>}
           {tab==='AI Assistant'&&<Assistant biz={biz} reload={load} on={integrations.ai}/>}
           {tab==='Page Analytics'&&<Analytics biz={biz}/>}
           {tab==='Profile & Hours'&&<Profile biz={biz} reload={load} cloud={integrations.cloudinary}/>}
-          {tab==='Notifications'&&<><PushSetup/><EmailNotifySetup/><Notifs onRead={()=>setUnread(0)}/></>}
-          {tab==='Billing'&&<Billing b={billing} on={integrations.fapshi} reload={load}/>}
+          {tab==='Notifications'&&<><PushSetup/><EmailNotifySetup/><Notifs touring={step!==null} onRead={()=>setUnread(0)}/></>}
+          {tab==='Billing'&&<Billing touring={step!==null} b={billing} on={integrations.fapshi} reload={load}/>}
+          </div>
         </>}
       </div>
     </main>
@@ -149,7 +185,7 @@ function StaffCalendar({biz,start}){
  const updateHours=async(member,day,key,value)=>{const availability={...member.availability,[day]:{...(member.availability?.[day]||{}),[key]:value}};try{await api('staff/'+member.id,'PUT',{availability});await load()}catch(e){setMessage(e.message)}};
  const days=weekFrom(date);
  return <div style={{display:'grid',gap:16}}>
-  <section className="card"><h3>{t('Team members')}</h3><p className="mut">{t('Create staff profiles and set individual working hours.')}</p><div className="row" style={{flexWrap:'wrap'}}><input style={{flex:'1 1 180px'}} value={name} onChange={e=>setName(e.target.value)} placeholder={t('Staff member name')}/><button className="btn" disabled={!name.trim()} onClick={add}>{t('Add staff')}</button></div>
+  <section className="card"><h3 data-guide="team">{t('Team members')}</h3><p className="mut">{t('Create staff profiles and set individual working hours.')}</p><div className="row" style={{flexWrap:'wrap'}}><input style={{flex:'1 1 180px'}} value={name} onChange={e=>setName(e.target.value)} placeholder={t('Staff member name')}/><button className="btn" disabled={!name.trim()} onClick={add}>{t('Add staff')}</button></div>
    {staff.map(member=><details key={member.id} style={{borderTop:'1px solid var(--line)',padding:'12px 0'}}><summary style={{cursor:'pointer',fontWeight:750}}>{member.name} · {member.active?t('Active'):t('Inactive')}</summary><div style={{display:'grid',gap:7,marginTop:10}}>{DAYS.map(([day,label])=>{const h=member.availability?.[day]||{closed:true};return <div key={day} className="row" style={{flexWrap:'wrap'}}><span style={{width:74}}>{t(label)}</span><input aria-label={label+' opening time'} type="time" style={{width:105}} value={h.open||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'open',e.target.value)}/><input aria-label={label+' closing time'} type="time" style={{width:105}} value={h.close||''} disabled={!!h.closed} onChange={e=>updateHours(member,day,'close',e.target.value)}/><label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!h.closed} onChange={e=>updateHours(member,day,'closed',e.target.checked)}/> {t('Closed')}</label></div>})}<div className="row"><button className="btn s g" onClick={async()=>{await api('staff/'+member.id,'PUT',{active:!member.active});await load()}}>{member.active?t('Deactivate'):t('Activate')}</button><button className="btn s d" onClick={async()=>{if(confirm(t('Remove this staff member?'))){try{await api('staff/'+member.id,'DELETE');await load()}catch(e){setMessage(e.message)}}}}>{t('Remove')}</button></div></div></details>)}
    {!staff.length&&<p className="mut">{t('No team members yet.')}</p>}
   </section>
@@ -158,19 +194,6 @@ function StaffCalendar({biz,start}){
   </section>{message&&<p role="status">{message}</p>}
  </div>;
 }
-function Services(){
-  const {t}=useLang();
-  const [l,setL]=useState([]),[f,setF]=useState({name:'',price:'',duration:30,description:''});
-  const load=()=>api('services').then(setL);useEffect(()=>{load()},[]);
-  return <div className="card"><h3>{t('Services & pricing')}</h3>
-    <div style={{overflowX:"auto"}}><table><tbody>{l.map(s=><tr key={s.id}><td><b>{s.name}</b><br/><span className="mut">{s.description}</span></td><td>{xaf(s.price)}</td><td>{s.duration} min</td>
-      <td><button className="btn s d" onClick={async()=>{await api('services/'+s.id,'DELETE');load()}}>Delete</button></td></tr>)}</tbody></table></div>
-    <h4>{t('Add service')}</h4><div className="grid"><div><label>{t('Name')}</label><input value={f.name} onChange={e=>setF({...f,name:e.target.value})}/></div>
-    <div><label>Price (XAF)</label><input type="number" value={f.price} onChange={e=>setF({...f,price:e.target.value})}/></div>
-    <div><label>Duration (min)</label><input type="number" value={f.duration} onChange={e=>setF({...f,duration:e.target.value})}/></div></div>
-    <label>{t('Description')}</label><input value={f.description} onChange={e=>setF({...f,description:e.target.value})}/>
-    <p><button className="btn" onClick={async()=>{try{await api('services','POST',f);setF({name:'',price:'',duration:30,description:''});load()}catch(e){alert(e.message)}}}>{t('Add')}</button></p></div>;
-}
 function Customers(){
   const {t}=useLang();
   const [l,setL]=useState([]),[q,setQ]=useState(''),[selected,setSelected]=useState(null),[history,setHistory]=useState([]),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
@@ -178,7 +201,7 @@ function Customers(){
   const shown=l.filter(c=>(c.name+c.phone+(c.email||'')).toLowerCase().includes(q.toLowerCase()));
   async function openHistory(c){setSelected(c);setHistory([]);setHistoryError('');setHistoryBusy(true);try{const r=await api('customers/'+encodeURIComponent(c.key)+'/bookings');setHistory(r.bookings||[])}catch(e){setHistoryError(e.message)}finally{setHistoryBusy(false)}}
   return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))'}}>
-    <section className="card"><h3>{t('Customers')}</h3><input placeholder={t('Search…')} value={q} onChange={e=>setQ(e.target.value)}/>
+    <section className="card"><h3 data-guide="clients">{t('Customers')}</h3><input placeholder={t('Search…')} value={q} onChange={e=>setQ(e.target.value)}/>
     <div style={{overflowX:'auto'}}><table><tbody>{shown.map(c=><tr key={c.key}><td><b>{c.name}</b><br/><span className="mut">{c.phone} {c.email}</span></td><td>{c.bookings} bookings</td>
     <td><input aria-label={'Notes for '+c.name} defaultValue={c.notes} placeholder={t('Notes')} onBlur={e=>api('customers/'+c.key,'PUT',{notes:e.target.value,status:c.status})}/><button className="btn s g" onClick={()=>openHistory(c)}>{t('Booking history')}</button></td></tr>)}</tbody></table></div>{!shown.length&&<p className="mut">No customers yet.</p>}</section>
     {selected&&<section className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{selected.name}</h3><button className="btn s g" onClick={()=>setSelected(null)}>{t('Close')}</button></div><p className="mut">{selected.phone} · {selected.email||''}</p><h4>{t('Booking history')}</h4>{historyBusy?<p>{t('Loading…')}</p>:historyError?<p className="err">{historyError}</p>:history.length?<div style={{overflowX:'auto'}}><table><thead><tr><th>{t('Date')}</th><th>{t('Service')}</th><th>{t('Status')}</th><th>{t('Amount')}</th></tr></thead><tbody>{history.map(b=><tr key={b.id}><td>{b.date}<br/>{b.time}</td><td>{b.serviceName}</td><td>{b.status}</td><td>{xaf(b.price)}</td></tr>)}</tbody></table></div>:<p className="mut">{t('No booking history found.')}</p>}</section>}
@@ -192,7 +215,7 @@ function Messages(){
   useEffect(()=>{if(!cur)return;const g=()=>api('conversations/'+cur.id).then(setMs);g();const i=setInterval(g,4000);return()=>clearInterval(i)},[cur?.id]);
   const c=cs.find(x=>x.id===cur?.id)||cur;
   return <div className="grid" style={{gridTemplateColumns:'repeat(auto-fit,minmax(min(260px,100%),1fr))'}}>
-    <div className="card"><h3>{t('Conversations')}</h3>{cs.map(x=><div key={x.id} onClick={()=>setCur(x)} style={{cursor:'pointer',padding:'8px 0',borderBottom:'1px solid var(--line)'}}>
+    <div className="card"><h3 data-guide="chat">{t('Conversations')}</h3>{cs.map(x=><div key={x.id} onClick={()=>setCur(x)} style={{cursor:'pointer',padding:'8px 0',borderBottom:'1px solid var(--line)'}}>
       <b>{x.customerName}</b> {x.needsAttention&&<span className="pill pending">needs you</span>} {x.unread>0&&<span className="pill confirmed">{x.unread}</span>} <span className="pill">{x.mode}</span><br/><span className="mut">{x.lastText}</span></div>)}
       {!cs.length&&<p className="mut">No conversations yet.</p>}</div>
     {c&&<div className="card"><div className="row" style={{justifyContent:'space-between'}}><h3>{c.customerName}</h3>
@@ -225,7 +248,7 @@ function Profile({biz,reload,cloud}){
     <section className="card" style={{margin:'16px 0',background:'#f8fafc'}}><h4>{t('Online Mobile Money payments')}</h4><p className="mut">{t('Connect your own Fapshi service. Credentials are encrypted before storage and are never returned to the browser. Start with Sandbox.')}</p><p className="mut">{t('Status:')} {gatewayStatus.enabled?t('Enabled'):gatewayStatus.configured?t('Configured but disabled'):t('Not configured')}</p><div className="grid"><div><label>{t('Fapshi API user')}</label><input autoComplete="off" value={gateway.apiUser} onChange={e=>setGateway(v=>({...v,apiUser:e.target.value}))}/></div><div><label>{t('Fapshi API key')}</label><input type="password" autoComplete="new-password" value={gateway.apiKey} onChange={e=>setGateway(v=>({...v,apiKey:e.target.value}))}/></div><div><label>{t('Environment')}</label><select value={gateway.baseUrl} onChange={e=>setGateway(v=>({...v,baseUrl:e.target.value}))}><option value="https://sandbox.fapshi.com">{t('Sandbox')}</option><option value="https://live.fapshi.com">{t('Live')}</option></select></div></div><div className="row" style={{marginTop:10,flexWrap:'wrap'}}><button className="btn s" disabled={!gateway.apiUser.trim()||!gateway.apiKey.trim()||!gatewayStatus.encryptionReady} onClick={async()=>{setGatewayMessage('');try{await api('payment-gateway','PUT',gateway);setGatewayStatus(v=>({...v,configured:true,enabled:true}));setGateway({apiUser:'',apiKey:'',baseUrl:gateway.baseUrl});setGatewayMessage(t('Payment service saved securely.'))}catch(e){setGatewayMessage(e.message)}}}>{t('Save payment service')}</button><button className="btn s d" onClick={async()=>{try{await api('payment-gateway','DELETE',{});setGatewayStatus(v=>({...v,configured:false,enabled:false}));setGatewayMessage(t('Online payments disabled.'))}catch(e){setGatewayMessage(e.message)}}}>{t('Disable online payments')}</button></div>{!gatewayStatus.encryptionReady&&<p className="err">{t('CORSA has not configured the encryption key required to store merchant credentials safely.')}</p>}{gatewayMessage&&<p role="status">{gatewayMessage}</p>}</section><label>{t('Description')}</label><textarea value={p.description||''} onChange={s('description')}/><label>Policies</label><textarea value={p.policies||''} onChange={s('policies')}/>
     <div className="grid"><div><label>Logo {!cloud&&'(Cloudinary not configured)'}</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('logo')}/>{p.logo&&<img src={p.logo} height="50"/>}</div>
     <div><label>Cover image</label><input type="file" accept="image/*" disabled={!cloud} onChange={up('cover')}/>{p.cover&&<img src={p.cover} height="50"/>}</div></div>
-    <h4>Opening hours</h4>{DAYS.map(([k,n])=>{const x=p.hours[k]||{};return <div className="row" key={k} style={{marginBottom:4}}><span style={{width:90}}>{n}</span>
+    <h4 data-guide="hours">Opening hours</h4>{DAYS.map(([k,n])=>{const x=p.hours[k]||{};return <div className="row" key={k} style={{marginBottom:4}}><span style={{width:90}}>{n}</span>
       <input type="time" style={{width:120}} value={x.open||''} onChange={e=>h(k,'open',e.target.value)}/><input type="time" style={{width:120}} value={x.close||''} onChange={e=>h(k,'close',e.target.value)}/>
       <label style={{margin:0}}><input type="checkbox" style={{width:'auto'}} checked={!!x.closed} onChange={e=>h(k,'closed',e.target.checked)}/> closed</label></div>})}
     <h4>Breaks (apply every day)</h4>{p.breaks.map((b,i)=><div className="row" key={i}><input type="time" style={{width:120}} value={b.start} onChange={e=>setP({...p,breaks:p.breaks.map((x,j)=>j===i?{...x,start:e.target.value}:x)})}/>
@@ -239,12 +262,12 @@ function Profile({biz,reload,cloud}){
     <div><label>Email clients about their bookings</label><select value={p.notifyClientEmails===false?'no':'yes'} onChange={e=>setP({...p,notifyClientEmails:e.target.value==='yes'})}><option value="yes">On (confirmations and receipts)</option><option value="no">Off</option></select></div></div>
     <p><button className="btn" onClick={async()=>{try{const {id,slug,ai,...rest}=p;await api('biz','PUT',rest);setOk(t('Saved'));reload()}catch(e){setOk('');alert(e.message)}}}>{t('Save')}</button> <span className="ok">{ok}</span></p></div>;
 }
-function Notifs({onRead}){
+function Notifs({onRead,touring}){
   const {t}=useLang();
-  const [l,setL]=useState([]);useEffect(()=>{api('notifications').then(x=>{setL(x);api('notifications/read','POST').then(onRead).catch(()=>{})})},[]);
-  return <div className="card"><h3>{t('Notifications')}</h3>{l.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}{!l.length&&<p className="mut">Nothing yet.</p>}</div>;
+  const [l,setL]=useState([]);useEffect(()=>{api('notifications').then(x=>{setL(x);if(!touring)api('notifications/read','POST').then(onRead).catch(()=>{})})},[]);
+  return <div className="card"><h3 data-guide="alerts">{t('Notifications')}</h3>{l.map(n=><div key={n.id} style={{padding:'8px 0',borderBottom:'1px solid var(--line)',fontWeight:n.read?400:700}}>{n.title}<br/><span className="mut" style={{fontWeight:400}}>{n.body} · {new Date(n.createdAt).toLocaleString()}</span></div>)}{!l.length&&<p className="mut">Nothing yet.</p>}</div>;
 }
-function Billing({b,on,reload}){
+function Billing({b,on,reload,touring}){
   const {t}=useLang();
   const [m,setM]=useState(1),[msg,setMsg]=useState(''),[kind,setKind]=useState(''),[busy,setBusy]=useState(false),[payments,setPayments]=useState([]),[historyLoading,setHistoryLoading]=useState(true),[historyError,setHistoryError]=useState('');
   const d=value=>value?new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'—';
@@ -253,7 +276,7 @@ function Billing({b,on,reload}){
   const expiry=Number(b.paidUntil)>Date.now()?b.paidUntil:b.trialEndsAt;
   const loadHistory=async()=>{setHistoryLoading(true);setHistoryError('');try{const r=await api('billing/history');setPayments(r.payments||[])}catch(e){setHistoryError(e.message||'Could not load payment history.')}finally{setHistoryLoading(false)}};
   useEffect(()=>{loadHistory()},[]);
-  useEffect(()=>{const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){
+  useEffect(()=>{if(touring)return;const q=new URLSearchParams(location.search);if(q.get('paid')||q.get('transId')){
     setBusy(true);setKind('info');setMsg('Checking your payment securely with Fapshi…');
     api('billing/verify','POST',{transId:q.get('transId')||undefined}).then(async r=>{
       const status=String(r.status||'UNKNOWN').toUpperCase();
