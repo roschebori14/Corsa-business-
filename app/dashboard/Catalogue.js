@@ -7,6 +7,29 @@ import {api,uploadImage,xaf} from '@/lib/client';
 import './catalogue.css';
 
 const empty={name:'',price:'',duration:30,description:'',image:'',active:true};
+
+async function optimizeListingPhoto(file){
+  if(file.size<650*1024||typeof createImageBitmap!=='function')return file;
+  let bitmap;
+  try{
+    bitmap=await createImageBitmap(file);
+    const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const context=canvas.getContext('2d');
+    if(!context)return file;
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));
+    if(!blob||blob.size>=file.size)return file;
+    return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.webp',{type:'image/webp',lastModified:Date.now()});
+  }catch{
+    return file;
+  }finally{
+    bitmap?.close?.();
+  }
+}
+
 export default function Catalogue({bizId}){
   const {t}=useLang();
   const [kind,choose]=useState('services');
@@ -22,12 +45,12 @@ export default function Catalogue({bizId}){
 }
 
 function Collection({kind,bizId}){
-  const {ask}=useFeedback();
+  const {ask,notify}=useFeedback();
   const {t}=useLang();
   const service=kind==='services';
   const [items,setItems]=useState(null),[retry,reload]=useState(0);
   const [draft,setDraft]=useState(empty),[photo,setPhoto]=useState(null),[preview,setPreview]=useState('');
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[progress,setProgress]=useState('');
   const nameInput=useRef(null);
   useEffect(()=>{
     let current=true;
@@ -61,14 +84,20 @@ function Collection({kind,bizId}){
     if(busy)return;
     setBusy(true);setError('');setNotice('');
     try{
-      const image=photo?await uploadImage(photo,bizId):draft.image;
-      if(photo){setPhoto(null);setDraft({...draft,image})}
+      let image=draft.image;
+      if(photo){
+        setProgress('Preparing photo…');
+        const optimized=await optimizeListingPhoto(photo);
+        setProgress('Uploading photo…');
+        image=await uploadImage(optimized,bizId);
+      }
+      setProgress('Saving listing…');
       const {item}=await api(kind,'POST',{...draft,image});
       setItems(rows=>draft.id?rows.map(row=>row.id===item.id?item:row):[...rows,item]);
-      setDraft(empty);
-      setNotice(item.active?'Saved to your public page.':'Saved. This listing is hidden.');
+      setDraft(empty);setPhoto(null);
+      notify(t(service?'Service saved successfully.':'Product saved successfully.'),'success',{title:t('Saved successfully')});
     }catch(e){setError(e.message)}
-    finally{setBusy(false)}
+    finally{setBusy(false);setProgress('')}
   }
   async function remove(item){
     if(!await ask(t('Delete this listing?')+' '+item.name,{action:'Delete'}))return;
@@ -107,10 +136,11 @@ function Collection({kind,bizId}){
         </div>
         <label className="row"><input type="checkbox" checked={draft.active} onChange={e=>setDraft({...draft,active:e.target.checked})}/>{t('Show on public page')}</label>
         <div className="row">
-          <button className="btn">{t(busy?'Saving…':draft.id?'Save changes':service?'Save service':'Save product')}</button>
+          <button className="btn">{t(busy?(progress||'Saving…'):draft.id?'Save changes':service?'Save service':'Save product')}</button>
           {draft.id&&<button type="button" className="btn g" onClick={()=>edit(empty)}>{t('Cancel')}</button>}
         </div>
       </fieldset>
+      {busy&&<p role="status" aria-live="polite" className="catalogue-progress">{t(progress||"Saving…")}</p>}
       {error&&<p role="alert" className="err">{t(error)}</p>}
       {notice&&<p role="status">{t(notice)}</p>}
     </form>
