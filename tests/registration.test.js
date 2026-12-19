@@ -60,3 +60,14 @@ it('stores French starter questions for French applications', async () => {
   expect(biz.ai.faqs[1].q).toBe('Comment puis-je payer ?');
   expect(await runAssistant({...biz,paymentMethods:{}},[],[],'Comment puis-je payer ?')).toEqual({manual:true,reply:'En espèces'});
 });
+
+it.each([undefined, '', '  '])('allows registration without a logo (%#)', async logo=>{
+  const result=await call(routes,'POST','auth/register',{body:{...business,assistant,logo}});
+  expect(result.status).toBe(200);
+  expect(await list('businesses')).toMatchObject([{logo:'',status:'pending'}]);
+});
+it.each(['http://example.org/logo.jpg','javascript:alert(1)',{}])('rejects an invalid supplied logo (%#)',async logo=>{
+  const result=await call(routes,'POST','auth/register',{body:{...business,assistant,logo}});
+  expect(result.status).toBe(400);
+  expect(await list('businesses')).toHaveLength(0);
+});

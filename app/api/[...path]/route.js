@@ -1,3 +1,4 @@
+import {catalogueImage,publicCatalogue} from '@/lib/catalogue';
 import {publicLink} from '@/lib/public-links.js';
 import {NextResponse,after} from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -90,7 +91,7 @@ async function backfillDirectory(){
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:publicLink(b.website),socials:{instagram:publicLink(b.socials?.instagram,'instagram'),facebook:publicLink(b.socials?.facebook,'facebook')},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',paymentMethods:b.paymentMethods||{},onlinePayments:!!b.paymentGateway?.enabled,
-  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',services:(await list(`services/${b.id}`)).filter(s=>s.active!==false),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
+  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',...await publicCatalogue(b.id),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
 
@@ -126,9 +127,10 @@ R('POST','auth/register',null,async({body,ip})=>{
   for(const method of [momo,orange])if(method.enabled&&(!/^[+0-9 ()-]{7,24}$/.test(method.number)||method.number.replace(/\D/g,'').length<7||!method.accountName))return ERR('Enter a valid payment number and account holder name for each enabled method.');
   if(email.length>254||typeof body.password!=='string'||bcrypt.truncates(password))return ERR('Check your email and use a password of at most 72 bytes.');
   if(!ai)return ERR('Complete the business knowledge, booking rules and three customer replies.');
-  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim()||!String(body.logo||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
+  if(!/^\S+@\S+\.\S+$/.test(email)||password.length<8||!category||!businessName||!String(body.description||'').trim()||!String(body.address||'').trim()||!String(body.phone||'').trim()||!String(body.ownerName||'').trim())return ERR('Complete all required business details and use a valid email and password (8+ characters).');
   if(category.length>100||String(body.ownerName).length>160||businessName.length>100||String(body.description).length>1500||String(body.address).length>240||String(body.phone).length>40)return ERR('Some business details are too long.');
-  if(!publicLink(body.logo).startsWith('https://'))return ERR('Please upload a valid business logo.');
+  const logo=publicLink(body.logo);
+  if(body.logo!=null && (typeof body.logo!=='string'||(body.logo.trim()&&!logo.startsWith('https://'))))return ERR('Please upload a valid business logo.');
   if(process.env.NODE_ENV==='production'&&!emailReady())return ERR('Email verification is temporarily unavailable. Please try again later.',503);
   if(email===process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase())return ERR('Email already registered',409);
   if(body.website&&!publicLink(body.website))return ERR('Enter a valid website URL including https://.');
@@ -140,7 +142,7 @@ R('POST','auth/register',null,async({body,ip})=>{
   const uid=newId(),bid=newId();
   const claim=await db().ref('userByEmail/'+emailKey(email)).transaction(current=>current||uid);
   if(!claim.committed||claim.snapshot.val()!==uid)return ERR('Email already registered',409);
-  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),logo:String(body.logo||''),website:publicLink(body.website),socials:{instagram:publicLink(body.instagram,'instagram'),facebook:publicLink(body.facebook,'facebook')},paymentMethods:{momo,orange},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai};
+  const biz={id:bid,slug,name:businessName,category,description:String(body.description).trim(),address:String(body.address).trim(),phone:String(body.phone).trim(),ownerName:String(body.ownerName).trim(),logo,website:publicLink(body.website),socials:{instagram:publicLink(body.instagram,'instagram'),facebook:publicLink(body.facebook,'facebook')},paymentMethods:{momo,orange},ownerId:uid,status:'pending',verified:false,approvalRequestedAt:Date.now(),createdAt:Date.now(),trialEndsAt:Date.now()+Number(platformSettings.defaultTrialDays??process.env.TRIAL_DAYS??7)*DAY,paidUntil:0,hours:defaultHours(),breaks:[],closedDates:[],slotStep:30,autoApprove:true,email:email.toLowerCase(),notifyEmail:true,ai};
   await set(`businesses/${bid}`,biz); await set(`slugs/${slug}`,bid);
   await set(`users/${uid}`,{id:uid,email:email.toLowerCase(),passHash:await bcrypt.hash(password,10),role:'owner',bizId:bid,status:'active',emailVerified:!emailReady(),createdAt:Date.now()});
   await db().ref('platformCounters/businesses').transaction(v=>(Number(v)||0)+1);await db().ref('platformCounters/users').transaction(v=>(Number(v)||0)+1); await audit({email},'register',bid);
@@ -373,7 +375,7 @@ R('POST','public/:slug/reviews',null,async({p,body,ip})=>{
 });
 R('GET','public/:slug/slots',null,async({p,q})=>{
   const b=await bizBySlug(p.slug); if(!b||b.status!=='active'||!isActive(b))return J({slots:[]});
-  const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s?await slots(b,s,q.get('date')):[]});
+  const s=await get(`services/${b.id}/${q.get('service')}`); return J({slots:s&&s.active!==false?await slots(b,s,q.get('date')):[]});
 });
 R('POST','public/:slug/book',null,async({p,body,ip})=>{
   if(await limited('book'+ip,10))return ERR('Too many requests',429);
@@ -570,13 +572,35 @@ owner('PUT','business-url',async({biz,body,user})=>{
   await audit(user,'business_public_url_changed',biz.slug+' -> '+slug);
   return J({ok:true,slug,url:(process.env.APP_URL||'https://corsa-business.vercel.app')+'/b/'+slug});
 });
-owner('GET','services',async({biz})=>J(await list(`services/${biz.id}`)));
-owner('POST','services',async({biz,body})=>{
-  const name=String(body.name||'').trim(),price=Number(body.price),duration=Number(body.duration),description=String(body.description||'').trim();
-  if(!name||name.length>100||!Number.isFinite(price)||price<0||!Number.isInteger(duration)||duration<5||duration>720||description.length>1200)return ERR('Enter a service name, a non-negative price, a duration from 5 to 720 minutes, and a short description.');
-  const id=body.id||newId(); await set(`services/${biz.id}/${id}`,{id,name,price,duration,description,active:body.active!==false}); return J({ok:true});
-});
-owner('DELETE','services/:id',async({biz,p})=>{await del(`services/${biz.id}/${p.id}`);return J({ok:true})});
+// Products have their own collection so slot lookup and booking only see services.
+const itemId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(id);
+for(const kind of ['services','products']){
+  owner('GET',kind,async({biz})=>J(await list(`${kind}/${biz.id}`)));
+  owner('POST',kind,async({biz,body})=>{
+    const name=typeof body.name==='string'?body.name.trim():'';
+    const description=String(body.description||'').trim();
+    const price=Number(body.price),duration=Number(body.duration);
+    if(!name||name.length>100||description.length>1200||!['string','number'].includes(typeof body.price)||
+      !String(body.price).trim()||!Number.isFinite(price)||price<0)return ERR('Enter a name, a non-negative price and a short description.');
+    if(kind==='services'&&(!Number.isInteger(duration)||duration<5||duration>720))return ERR('Enter a duration from 5 to 720 minutes.');
+    if(body.id!==undefined&&!itemId(body.id))return ERR('Invalid item ID.');
+    const id=body.id||newId(),path=`${kind}/${biz.id}/${id}`;
+    const previous=body.id?await get(path):null;
+    if(body.id&&!previous)return ERR('Item not found.',404);
+    const photo=body.image===undefined?previous?.image||'':body.image;
+    const image=catalogueImage(photo);
+    if(photo!==''&&!image)return ERR('Please upload a valid photo.');
+    const item={id,name,price,description,image,active:body.active===undefined?previous?.active!==false:body.active!==false};
+    if(kind==='services')item.duration=duration;
+    await set(path,item);
+    return J({ok:true,item});
+  });
+  owner('DELETE',kind+'/:id',async({biz,p})=>{
+    if(!itemId(p.id))return ERR('Invalid item ID.');
+    await del(`${kind}/${biz.id}/${p.id}`);
+    return J({ok:true});
+  });
+}
 owner('GET','bookings',async({biz,q})=>{
   const status=q.get('status')||'all', key=q.get('key'), before=Number(q.get('before'));
   if(!['all','confirmed','pending','completed','cancelled','rejected'].includes(status))return ERR('Invalid status');
@@ -862,7 +886,7 @@ sup('DELETE','super/businesses/:id',async({p,body,user})=>{
  const b=await get('businesses/'+p.id);if(!b)return ERR('Business not found',404);
  const uid=b.ownerId;
  const bizBookingCount=(await list('bookings/'+p.id)).length,bizCustomerCount=(await list('customers/'+p.id)).length;
- for(const path of ['services','bookings','customers','conversations','notifications','locks','messages','reviews','pageVisits','pageVisitDaily','pageVisitDailyNotices','pageVisitSessions','analyticsDigest','directory'])await del(path+'/'+p.id);
+ for(const path of ['services','products','bookings','customers','conversations','notifications','locks','messages','reviews','pageVisits','pageVisitDaily','pageVisitDailyNotices','pageVisitSessions','analyticsDigest','directory'])await del(path+'/'+p.id);
  const paymentTree=(await get('payments'))||{};for(const [transId,payment] of Object.entries(paymentTree))if(payment?.bizId===p.id)await upd('payments/'+transId,{businessDeleted:true,deletedBusinessName:b.name,businessDeletedAt:Date.now()});
  await db().ref('platformCounters/bookings').transaction(v=>Math.max(0,(Number(v)||0)-bizBookingCount));await db().ref('platformCounters/customers').transaction(v=>Math.max(0,(Number(v)||0)-bizCustomerCount));await db().ref('platformCounters/businesses').transaction(v=>Math.max(0,(Number(v)||0)-1));
  await del('businesses/'+p.id);if(b.slug)await del('slugs/'+b.slug);

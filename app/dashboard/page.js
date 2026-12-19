@@ -8,6 +8,7 @@ import PushSetup from '@/components/PushSetup';
 import EmailNotifySetup from '@/components/EmailNotifySetup';
 import OwnerBrand from '@/components/OwnerBrand';
 import Bookings from './Bookings';
+import Catalogue from './Catalogue';
 import Assistant from './Assistant';
 import Overview from './Overview';
 import Analytics from './Analytics';
@@ -17,7 +18,7 @@ import Tour,{steps} from './Tour';
 
 const DAYS=[['mon','Monday'],['tue','Tuesday'],['wed','Wednesday'],['thu','Thursday'],['fri','Friday'],['sat','Saturday'],['sun','Sunday']];
 const groups=[
-  ['Workspace', [['Overview',LayoutDashboard],['Bookings',CalendarDays],['Staff & Calendar',CalendarRange],['Services',Layers],['Customers',Users]]],
+  ['Workspace', [['Overview',LayoutDashboard],['Bookings',CalendarDays],['Staff & Calendar',CalendarRange],['Products & services',Layers],['Customers',Users]]],
   ['Communication', [['Messages',MessagesSquare],['AI Assistant',Sparkles],['Notifications',Bell]]],
   ['Business', [['Page Analytics',Eye],['Profile & Hours',Settings2],['Billing',Wallet]]]
 ];
@@ -160,7 +161,7 @@ export default function Dash(){
           {tab==='Overview'&&<Overview open={open} biz={biz} aiOnline={integrations.ai}/>}
           {tab==='Bookings'&&<Bookings initial={view}/>}
           {tab==='Staff & Calendar'&&<StaffCalendar biz={biz} start={view.date}/>}
-          {tab==='Services'&&<Services/>}
+          {tab==='Products & services'&&<Catalogue bizId={biz.id}/>}
           {tab==='Customers'&&<Customers/>}
           {tab==='Messages'&&<Messages/>}
           {tab==='AI Assistant'&&<Assistant biz={biz} reload={load} on={integrations.ai}/>}
@@ -192,19 +193,6 @@ function StaffCalendar({biz,start}){
    {days.map(day=>{const d=new Date(day+'T00:00:00'),rows=data.bookings.filter(x=>x.date===day);return <div key={day} style={{borderTop:'1px solid var(--line)',padding:'10px 0'}}><b>{d.toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'short'})}</b>{rows.map(book=><div key={book.id} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,145px)',gap:8,marginTop:8,alignItems:'center'}}><span>{book.time} · {book.customerName}<small className="mut" style={{display:'block'}}>{book.serviceName} · {book.status}</small></span><select aria-label={'Assign '+book.customerName} value={book.staffId||''} onChange={e=>assign(book.id,e.target.value)}><option value="">{t('Unassigned')}</option>{staff.filter(x=>x.active).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>)}{!rows.length&&<p className="mut">{t('No appointments.')}</p>}</div>})}
   </section>{message&&<p role="status">{message}</p>}
  </div>;
-}
-function Services(){
-  const {t}=useLang();
-  const [l,setL]=useState([]),[f,setF]=useState({name:'',price:'',duration:30,description:''});
-  const load=()=>api('services').then(setL);useEffect(()=>{load()},[]);
-  return <div className="card"><h3>{t('Services & pricing')}</h3>
-    <div style={{overflowX:"auto"}}><table><tbody>{l.map(s=><tr key={s.id}><td><b>{s.name}</b><br/><span className="mut">{s.description}</span></td><td>{xaf(s.price)}</td><td>{s.duration} min</td>
-      <td><button className="btn s d" onClick={async()=>{await api('services/'+s.id,'DELETE');load()}}>Delete</button></td></tr>)}</tbody></table></div>
-    <h4 data-guide="service">{t('Add service')}</h4><div className="grid"><div><label>{t('Name')}</label><input value={f.name} onChange={e=>setF({...f,name:e.target.value})}/></div>
-    <div><label>Price (XAF)</label><input type="number" value={f.price} onChange={e=>setF({...f,price:e.target.value})}/></div>
-    <div><label>Duration (min)</label><input type="number" value={f.duration} onChange={e=>setF({...f,duration:e.target.value})}/></div></div>
-    <label>{t('Description')}</label><input value={f.description} onChange={e=>setF({...f,description:e.target.value})}/>
-    <p><button className="btn" onClick={async()=>{try{await api('services','POST',f);setF({name:'',price:'',duration:30,description:''});load()}catch(e){alert(e.message)}}}>{t('Add')}</button></p></div>;
 }
 function Customers(){
   const {t}=useLang();

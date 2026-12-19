@@ -1,3 +1,4 @@
+import {offerCatalogue} from '@/lib/catalogue';
 import {get,list} from '@/lib/fb';
 import {redirect} from 'next/navigation';
 import BizClient from './client';
@@ -16,6 +17,6 @@ export default async function BusinessPage({params}){
  const current=await findBusiness(slug);
  if(current&&current.slug!==slug)redirect('/b/'+encodeURIComponent(current.slug));
  let schema=null;
- try{const b=await findBusiness(slug);if(b){const services=await list('services/'+b.id);schema={'@context':'https://schema.org','@type':'LocalBusiness',name:b.name,description:b.description||undefined,url:base()+'/b/'+encodeURIComponent(b.slug),image:b.cover||b.logo||undefined,telephone:b.phone||undefined,email:b.email||undefined,address:b.address?{'@type':'PostalAddress',streetAddress:b.address,addressCountry:'CM'}:undefined,priceRange:services.length?'XAF':'',sameAs:[b.website,b.socials?.instagram,b.socials?.facebook].filter(Boolean),openingHoursSpecification:Object.entries(b.hours||{}).filter(([,h])=>h&&!h.closed).map(([day,h])=>({'@type':'OpeningHoursSpecification',dayOfWeek:({'mon':'Monday','tue':'Tuesday','wed':'Wednesday','thu':'Thursday','fri':'Friday','sat':'Saturday','sun':'Sunday'})[day],opens:h.open,closes:h.close})),hasOfferCatalog:{'@type':'OfferCatalog',name:'Services',itemListElement:services.filter(s=>s.active!==false).map(s=>({'@type':'Offer','itemOffered':{'@type':'Service',name:s.name,description:s.description||undefined},price:s.price,priceCurrency:'XAF'}))}}}}catch{}
+ try{const b=await findBusiness(slug);if(b){const offers=await offerCatalogue(b.id,'en');schema={'@context':'https://schema.org','@type':'LocalBusiness',name:b.name,description:b.description||undefined,url:base()+'/b/'+encodeURIComponent(b.slug),image:b.cover||b.logo||undefined,telephone:b.phone||undefined,email:b.email||undefined,address:b.address?{'@type':'PostalAddress',streetAddress:b.address,addressCountry:'CM'}:undefined,priceRange:offers.itemListElement.length?'XAF':'',sameAs:[b.website,b.socials?.instagram,b.socials?.facebook].filter(Boolean),openingHoursSpecification:Object.entries(b.hours||{}).filter(([,h])=>h&&!h.closed).map(([day,h])=>({'@type':'OpeningHoursSpecification',dayOfWeek:({'mon':'Monday','tue':'Tuesday','wed':'Wednesday','thu':'Thursday','fri':'Friday','sat':'Saturday','sun':'Sunday'})[day],opens:h.open,closes:h.close})),hasOfferCatalog:offers}}}catch{}
  return <>{schema&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(schema).replace(/</g,'\\u003c')}}/>}<BizClient slug={slug}/></>
 }

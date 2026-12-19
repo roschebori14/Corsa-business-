@@ -71,3 +71,13 @@
 .corsa-chat-clear:hover:not(:disabled){background:#ffffff1c;color:#fff}
 .corsa-chat-clear:disabled{opacity:.35;cursor:not-allowed}
 .corsa-chat-clear:focus-visible,.corsa-chat-close:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+.public-listings {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:16px}
+.public-listings article {display:flex;flex-direction:column;min-width:0;overflow:hidden;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:15px;background:#fff}
+.public-listings img {display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f6f8fa;cursor:zoom-in}
+.listing-info {flex:1;padding:16px}
+.listing-info h3 {font-size:18px;margin:0 0 7px}
+.listing-info b {color:var(--pri)}
+.listing-info small {color:var(--mut)}
+.public-listings .listing-info p {font-size:14px;margin:8px 0 0;white-space:pre-line}
+.public-listings article>.btn {margin:0 16px 16px;min-height:41px}
