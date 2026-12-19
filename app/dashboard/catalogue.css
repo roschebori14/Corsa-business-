@@ -14,6 +14,8 @@
 .catalogue-photo label:focus-within {outline:2px solid var(--pri)}
 .catalogue-clear {border:0;background:none;color:#9e3131;font-size:13px;padding:6px}
 .catalogue-photo small {display:block;margin-top:5px}
+.catalogue-photo img {flex:1 1 100%;width:100%;height:auto;max-height:240px;aspect-ratio:16/9;object-fit:cover;border-radius:12px}
+.catalogue-progress {display:flex;align-items:center;gap:8px;margin:12px 0 0;color:#08685b;font-size:14px;font-weight:700}
 .catalogue img {width:80px;height:80px;object-fit:contain;background:#f6f8fa;border-radius:10px}
 .catalogue article {border-top:1px solid var(--line);padding:18px 0 0;margin-top:18px}
 .catalogue article>div {min-width:0}
