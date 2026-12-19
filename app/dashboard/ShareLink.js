@@ -1,3 +1,4 @@
+import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect} from 'react';
 import {Copy,Check,Share2,ExternalLink,MessageCircle} from 'lucide-react';
 import {useLang} from '@/components/i18n';
@@ -5,6 +6,7 @@ import './share.css';
 
 // Prominent, shareable public link + a ready-to-paste "away" message for WhatsApp/Messenger auto-replies.
 export default function ShareLink({biz}){
+  const {copyText}=useFeedback();
   const {lang,t}=useLang();
   const [origin,setOrigin]=useState(''),[copied,setCopied]=useState(''),[msg,setMsg]=useState('');
   useEffect(()=>setOrigin(location.origin),[]);
@@ -15,7 +17,7 @@ export default function ShareLink({biz}){
   useEffect(()=>{if(link)setMsg(away(biz.name))},[link,lang,biz.name]);
   if(biz.status!=='active')return <section className="card share-card"><h2>{t('Your public link')}</h2><p className="mut">{t('Your link will be ready to share as soon as your business is approved.')}</p></section>;
   async function copy(text,key){
-    try{await navigator.clipboard.writeText(text)}catch{window.prompt(t('Copy link'),text);return}
+    if(!await copyText(text))return;
     setCopied(key);setTimeout(()=>setCopied(''),2000);
   }
   const share=()=>navigator.share?navigator.share({title:biz.name,text:away(biz.name),url:link}).catch(()=>{}):copy(link,'link');

@@ -1,3 +1,4 @@
+import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect} from 'react';
 import {CalendarPlus, X} from 'lucide-react';
 import {api,xaf,today} from '@/lib/client';
@@ -73,6 +74,7 @@ function AppointmentForm({initial,done,close}) {
 }
 
 export default function Bookings({initial}) {
+  const {ask,notify}=useFeedback();
   const {t}=useLang();
   const [filter,setFilter]=useState(initial.filter||'all');
   const [rows,setRows]=useState(null);
@@ -104,6 +106,7 @@ export default function Bookings({initial}) {
     setBusy(true);setError('');
     try{
       await api('bookings/'+id+'/status','POST',{status});
+      notify(t('Booking updated'));
       setRefresh(n=>n+1);
     }catch(e){setError(e.message)}
     finally{setBusy(false)}
@@ -135,7 +138,7 @@ export default function Bookings({initial}) {
           {b.status==='confirmed'&&<>
             <button disabled={busy} className="btn s" onClick={()=>status(b.id,'completed')}>{t('Done')}</button>
             <button disabled={busy} className="btn s g" onClick={()=>{setEdit(b);window.scrollTo(0,0)}}>{t('Move')}</button>
-            <button disabled={busy} className="btn s g" onClick={()=>confirm(t('Cancel booking?'))&&status(b.id,'cancelled')}>{t('Cancel')}</button>
+            <button disabled={busy} className="btn s g" onClick={async()=>await ask(t('Cancel booking?')+' '+b.customerName+' · '+b.date+' '+b.time,{action:'Cancel booking'})&&status(b.id,'cancelled')}>{t('Cancel')}</button>
           </>}
         </div>
       </article>)}

@@ -25,3 +25,14 @@
 }
 @media(max-width:400px){.workspace .workspace-bar {gap:4px;padding:0 8px}.workspace .workspace-bar>span {min-width:0}.owner-tour .tour-line button svg:not(:only-child){display:none}}
 .workspace-content .tour-targets {display:contents}
+.owner-tour,.workspace-content [data-tour-focus] {scroll-margin-top:16px}
+.workspace-content [data-tour-focus]:focus {border-radius:6px}
+.tour-dock {position:fixed;z-index:80;bottom:calc(12px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:6px;border-radius:16px;background:#073c39;box-shadow:0 8px 26px #062e3540;max-width:calc(100vw - 16px)}
+.tour-dock button {display:flex;flex:none;gap:6px;align-items:center;justify-content:center;white-space:nowrap;min-height:42px;padding:0 10px;border:0;border-radius:11px;background:transparent;color:#fff;font:inherit;font-weight:650}
+.tour-dock button:nth-child(2) {background:#a2efd2;color:#073c39}
+.tour-dock button:focus-visible {outline:2px solid #fff;outline-offset:1px}
+.workspace-content:has(.tour-dock) {padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+@media(min-width:961px){.tour-dock{left:calc(50% + 122px)}}
+@media(max-width:370px){.tour-dock button{font-size:13px;padding:0 8px}}
+.owner-tour ~ .tour-targets .assistant-editor footer {position:static}
+body:has(.owner-tour) .install-sheet {display:none}

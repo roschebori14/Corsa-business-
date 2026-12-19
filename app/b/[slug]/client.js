@@ -1,12 +1,14 @@
 'use client';
+import {useFeedback} from '@/components/Feedback';
 import {useState,useEffect,useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {api,xaf,today} from '@/lib/client';
 import {useLang,LanguageSwitch} from '@/components/i18n';
-import {Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink,Trash2} from 'lucide-react';
+import {CalendarDays,Package,ArrowUpRight,Scissors,Eye,Paintbrush,HeartPulse,Camera,Leaf,BookOpen,Download,CircleCheck,Clock,MessageCircle,Send,Sparkles,X,Copy,ExternalLink,Trash2} from 'lucide-react';
 import './booking.css';
 const DN={mon:'Mon',tue:'Tue',wed:'Wed',thu:'Thu',fri:'Fri',sat:'Sat',sun:'Sun'};
 export default function BizClient({slug}){
+  const {copyText}=useFeedback();
   const {t}=useLang();const pathname=usePathname();
   const [selectedService,selectService]=useState('');
   const [b,setB]=useState(null),[nf,setNf]=useState(false);
@@ -32,9 +34,12 @@ export default function BizClient({slug}){
   if(nf)return <div className="wrap"><h2>{t('Business not found')}</h2></div>; if(!b)return <p className="wrap">{t('Loading…')}</p>;
   const mapUrl=b.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.address):'';
   const phoneDigits=String(b.phone||'').replace(/[^0-9]/g,'');
-  const whatsapp=phoneDigits?'https://wa.me/'+phoneDigits:'';
+  const localNumber=/^[26]\d{8}$/.test(phoneDigits)&&!String(b.phone).trim().startsWith('+');
+  const whatsapp=phoneDigits?'https://wa.me/'+(localNumber?'237':'')+phoneDigits:'';
   const reviewAverage=b.reviews?.length?(b.reviews.reduce((n,r)=>n+Number(r.rating||0),0)/b.reviews.length).toFixed(1):null;
   const hasServices=Boolean(b.services?.length),hasProducts=Boolean(b.products?.length);
+  const profileServices=hasServices?[]:b.profileServices||[];
+  const showServices=hasServices||profileServices.length>0;
   function book(id){
     if(id)selectService(id);
     document.getElementById('profile-booking')?.scrollIntoView({behavior:'smooth'});
@@ -51,8 +56,9 @@ export default function BizClient({slug}){
           </div>
         </div>
         <div className="profile-hero-actions">{hasServices&&b.open&&<button className="btn profile-book-cta" onClick={()=>book()}>{t('Book an appointment')} ↓</button>}
+          {showServices&&<a className="btn profile-book-cta" href="#services">{t('Services')} ↓</a>}
           {hasProducts&&<a className="btn profile-book-cta" href="#products">{t('Products')} ↓</a>}
-          <button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else if(navigator.clipboard)navigator.clipboard.writeText(location.href)}}>{t('Share page')}</button></div>
+          <button className="profile-share" onClick={()=>{if(navigator.share)navigator.share({title:b.name,url:location.href}).catch(()=>{});else copyText(location.href)}}>{t('Share page')}</button></div>
       </div>
     </div>
     <div className="wrap profile-layout">
@@ -60,8 +66,10 @@ export default function BizClient({slug}){
         <section className="profile-section profile-about"><div className="profile-section-heading"><span>{t('WELCOME')}</span><h2>{t('About this business')}</h2></div><p>{b.description||t('Explore services and booking information.')}</p>
           <div className="profile-quickfacts">{b.address&&<a href={mapUrl} target="_blank" rel="noreferrer"><b>⌖</b><span>{t('Location')}<small>{b.address}</small></span></a>}{b.phone&&<a href={'tel:'+b.phone}><b>☎</b><span>{t('Call business')}<small>{b.phone}</small></span></a>}{b.website&&<a href={b.website} target="_blank" rel="noreferrer"><b>↗</b><span>{t('Website')}<small>{t('Visit website')}</small></span></a>}</div>
         </section>
-        {hasServices&&<Listings items={b.services} book={book} open={b.open}/>}
-        {hasProducts&&<Listings items={b.products} whatsapp={whatsapp}/>}
+        {showServices&&<Listings kind={hasServices?'services':'enquiries'}
+          items={hasServices?b.services:profileServices.map(name=>({name}))}
+          category={b.category} book={book} open={b.open} whatsapp={whatsapp} email={b.email}/>}
+        {hasProducts&&<Listings kind="products" items={b.products} whatsapp={whatsapp} email={b.email}/>}
         <Reviews slug={slug} reviews={b.reviews||[]}/>
         {hasServices&&b.open&&<div id="profile-booking" className="profile-booking-wrap"><Book b={b} slug={slug} serviceId={selectedService||b.services[0].id} selectService={selectService}/></div>}
         <section className="profile-section"><div className="profile-section-heading"><span>{t('PLAN YOUR VISIT')}</span><h2>{t('Opening hours')}</h2></div><div className="profile-hours">{Object.entries(DN).map(([k,n])=>{const h=b.hours?.[k];return <div key={k}><span>{t(n)}</span><b>{h&&!h.closed?h.open+' – '+h.close:t('Closed')}</b></div>})}</div></section>
@@ -78,30 +86,59 @@ export default function BizClient({slug}){
     {b.aiEnabled&&<Chat slug={slug} name={b.aiName}/>}
   </main>;
 }
-function Listings({items,book,open,whatsapp}){
+const serviceIcons={
+  'Beauty & Salon':Scissors,Barber:Scissors,'Health & Clinic':HeartPulse,
+  'Photography & Events':Camera,'Fitness & Wellness':Leaf,Education:BookOpen
+};
+
+function serviceIcon(category,name){
+  if(category==='Beauty & Salon'){
+    if(/lash|brow|cil|sourcil/i.test(name))return Eye;
+    if(/nail|ongle|manucure|manicure/i.test(name))return Paintbrush;
+  }
+  return Object.hasOwn(serviceIcons,category)?serviceIcons[category]:Sparkles;
+}
+
+function ListingPhoto({item,Icon}){
+  const [failed,setFailed]=useState(false);
+  if(!item.image||failed)return <div className="listing-symbol" aria-hidden="true"><Icon size={21}/></div>;
+  return <a className="listing-photo" href={item.image} target="_blank" rel="noreferrer">
+    <img loading="lazy" src={item.image} alt={item.name} onError={()=>setFailed(true)}/>
+  </a>;
+}
+
+function Listings({kind,items,category,book,open,whatsapp,email}){
   const {t}=useLang();
-  return <section className="profile-section" id={book?'services':'products'}>
+  const product=kind==='products',enquiry=kind==='enquiries';
+  return <section className="profile-section catalogue-showcase" id={product?'products':'services'}>
     <div className="profile-section-heading">
-      <span>{t(book?'WHAT WE OFFER':'OUR CATALOGUE')}</span>
-      <h2>{t(book?'Services and pricing':'Products')}</h2>
+      <span>{t(product?'OUR CATALOGUE':'WHAT WE OFFER')}</span>
+      <h2>{t(product?'Products':enquiry?'Services':'Services and pricing')}</h2>
+      {enquiry&&<p>{t('Contact the business for prices and availability.')}</p>}
     </div>
     <div className="public-listings">
-      {items.map(item=><article key={item.id}>
-        {item.image&&<a href={item.image} target="_blank" rel="noreferrer">
-          <img loading="lazy" src={item.image} alt={item.name} onError={e=>{e.currentTarget.parentElement.hidden=true}}/>
-        </a>}
-        <div className="listing-info">
-          <h3>{item.name}</h3>
-          <b>{xaf(item.price)}</b>
-          {book&&<small> · {item.duration} {t('minutes')}</small>}
-          {item.description&&<p>{item.description}</p>}
-        </div>
-        {book? <button className="btn s" disabled={!open} onClick={()=>book(item.id)}>{t('Book now')}</button>
-          :whatsapp&&<a className="btn s g" target="_blank" rel="noreferrer"
-            href={whatsapp+'?text='+encodeURIComponent(t('Hello, is this product available?')+' '+item.name)}>
-            <MessageCircle size={16}/>{t('Ask on WhatsApp')}
+      {items.map(item=>{
+        const question=t(product?'Hello, is this product available?':'Hello, can I get the price and availability for this service?')+' '+item.name;
+        const contact=whatsapp?whatsapp+'?text='+encodeURIComponent(question)
+          :email?'mailto:'+email+'?body='+encodeURIComponent(question):'';
+        return <article key={item.id||item.name}>
+          <ListingPhoto item={item} Icon={product?Package:serviceIcon(category,item.name)}/>
+          <div className="listing-info">
+            <h3>{item.name}</h3>
+            {item.description&&<p>{item.description}</p>}
+          </div>
+          {!enquiry&&<div className="listing-terms">
+            <b>{xaf(item.price)}</b>
+            {!product&&<small><Clock size={13} aria-hidden="true"/>{item.duration} min</small>}
+          </div>}
+          {kind==='services'?<button className="listing-action" disabled={!open} onClick={()=>book(item.id)}>
+            <CalendarDays size={16} aria-hidden="true"/>{t('Book now')}
+          </button>:contact&&<a className="listing-action listing-contact" target="_blank" rel="noreferrer" href={contact}>
+            {whatsapp?<MessageCircle size={16} aria-hidden="true"/>:<ArrowUpRight size={16} aria-hidden="true"/>}
+            {whatsapp?'WhatsApp':t('Email')}
           </a>}
-      </article>)}
+        </article>;
+      })}
     </div>
   </section>;
 }
@@ -139,6 +176,7 @@ function Book({b,slug,serviceId,selectService}){
 }
 
 function ChatMessageText({text}){
+  const {copyText}=useFeedback();
   const [copied,setCopied]=useState('');
   const source=String(text||'');
   const pattern=/(https?:\/\/[^\s<>"']+|\/api\/public\/[^\s<>"']+)/g;
@@ -153,8 +191,9 @@ function ChatMessageText({text}){
     parts.push(<span className="corsa-chat-link-card" key={key}>
       <a href={url} target="_blank" rel="noopener noreferrer" className="corsa-chat-link-open"><ExternalLink size={14}/>{label}</a>
       <button type="button" className="corsa-chat-link-copy" onClick={async()=>{
-        try{await navigator.clipboard.writeText(new URL(url,location.origin).href);setCopied(key);setTimeout(()=>setCopied(x=>x===key?'':x),1800)}
-        catch{const field=document.createElement('textarea');field.value=new URL(url,location.origin).href;document.body.appendChild(field);field.select();try{document.execCommand('copy');setCopied(key)}finally{field.remove()}}
+        if(await copyText(new URL(url,location.origin).href)){
+          setCopied(key);setTimeout(()=>setCopied(x=>x===key?'':x),1800);
+        }
       }} aria-label="Copy secure link">{copied===key?'Copied':<><Copy size={13}/>Copy link</>}</button>
     </span>);
     last=match.index+url.length;
@@ -165,6 +204,7 @@ function ChatMessageText({text}){
 }
 
 function Chat({slug,name}){
+  const {ask}=useFeedback();
   const {t}=useLang();
   const [open,setOpen]=useState(false),[ms,setMs]=useState([]),[draft,setDraft]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
   const cid=useRef(null),token=useRef(null),end=useRef(null),input=useRef(null),loaded=useRef(false);
@@ -184,9 +224,9 @@ function Chat({slug,name}){
     load();return()=>{live=false};
   },[open,slug]);
   useEffect(()=>{end.current?.scrollIntoView({behavior:'smooth',block:'end'})},[ms,busy]);
-  function clearConversation(){
+  async function clearConversation(){
     if(busy)return;
-    const confirmed=window.confirm(t('Clear this conversation on this device? Previous messages will remain in the business inbox.'));
+    const confirmed=await ask(t('Clear this conversation on this device? Previous messages will remain in the business inbox.'),{action:'Clear chat'});
     if(!confirmed)return;
     try{
       localStorage.removeItem('chat_'+slug);

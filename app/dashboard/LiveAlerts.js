@@ -1,10 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
-import {Bell,X} from 'lucide-react';
+import {useEffect,useRef} from 'react';
 import {api} from '@/lib/client';
-import {useLang} from '@/components/i18n';
+import {useFeedback} from '@/components/Feedback';
 
 // Polls for new notifications while the dashboard is open and surfaces them immediately:
-// an in-page toast, a short chime, the tab title count and (when allowed) a system notification.
+// Background device notifications are handled by the push service worker only.
 const POLL_MS=10000;
 function chime(){
   try{
@@ -16,13 +15,15 @@ function chime(){
   }catch{}
 }
 export default function LiveAlerts({enabled,onUnread,onOpen}){
-  const {t}=useLang();
-  const seen=useRef(null),baseTitle=useRef(''),[toasts,setToasts]=useState([]);
+  const {notify}=useFeedback();
+  const seen=useRef(null),baseTitle=useRef('');
   useEffect(()=>{
     if(!enabled)return;
     baseTitle.current=document.title.replace(/^\(\d+\)\s/,'');
-    let live=true;
+    let live=true,polling=false;
     const poll=async()=>{
+      if(polling)return;
+      polling=true;
       try{
         const rows=await api('notifications');if(!live)return;
         const unread=rows.filter(x=>!x.read);
@@ -30,22 +31,19 @@ export default function LiveAlerts({enabled,onUnread,onOpen}){
         document.title=(unread.length?`(${unread.length}) `:'')+baseTitle.current;
         if(seen.current===null){seen.current=new Set(rows.map(x=>x.id));return} // first load: no toasts for old items
         const fresh=unread.filter(x=>!seen.current.has(x.id));
-        rows.forEach(x=>seen.current.add(x.id));
+        seen.current=new Set(rows.map(x=>x.id));
         if(!fresh.length)return;
-        chime();
-        setToasts(cur=>[...fresh.slice(0,3).map(x=>({id:x.id,title:x.title,body:x.body})),...cur].slice(0,4));
-        if(document.hidden&&'Notification' in window&&Notification.permission==='granted'){
-          try{const n=new Notification(fresh[0].title,{body:fresh[0].body,tag:'corsa-live'});n.onclick=()=>{window.focus();onOpen();n.close()}}catch{}
+        if(!document.hidden)chime();
+        for(const item of fresh.slice(0,3).reverse()){
+          notify(item.body,'update',{title:item.title,open:onOpen});
         }
-      }catch{}
+      }catch{/* Retry on the next poll. */}
+      finally{polling=false}
     };
     poll();
     const timer=setInterval(poll,POLL_MS),vis=()=>{if(!document.hidden)poll()};
     document.addEventListener('visibilitychange',vis);window.addEventListener('focus',vis);
     return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',vis);window.removeEventListener('focus',vis);document.title=baseTitle.current};
-  },[enabled]);
-  useEffect(()=>{if(!toasts.length)return;const id=setTimeout(()=>setToasts(c=>c.slice(0,-1)),9000);return ()=>clearTimeout(id)},[toasts]);
-  return <div className="live-toasts" aria-live="polite" aria-atomic="false">{toasts.map(x=><div className="live-toast" role="status" key={x.id}>
-    <button type="button" className="live-toast-main" onClick={()=>{onOpen();setToasts(c=>c.filter(y=>y.id!==x.id))}}><Bell size={18} aria-hidden="true"/><span><b>{x.title}</b><small>{x.body}</small></span></button>
-    <button type="button" className="live-toast-x" aria-label={t('Dismiss')} onClick={()=>setToasts(c=>c.filter(y=>y.id!==x.id))}><X size={16} aria-hidden="true"/></button></div>)}</div>;
+  },[enabled,notify,onUnread]);
+  return null;
 }

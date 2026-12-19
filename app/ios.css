@@ -9,7 +9,6 @@ button,.btn{-webkit-touch-callout:none}
   .admin-shell{min-height:-webkit-fill-available}
 }
 @supports(height:100dvh){.admin-shell,.home,.mg{min-height:100dvh}}
-.live-toasts{top:calc(84px + env(safe-area-inset-top,0px))}
 /* Installed app: hide browser-only hints, make taps feel native */
 @media(display-mode:standalone){
   body{-webkit-user-select:none;user-select:none}

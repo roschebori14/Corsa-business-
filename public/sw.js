@@ -9,6 +9,7 @@ self.addEventListener('fetch',e=>{
 self.addEventListener('push',event=>{
   let data={};try{data=event.data?event.data.json():{}}catch{}
   event.waitUntil(self.registration.showNotification(String(data.title||'CORSA Business'),{
+    icon:'/icon-192.png',badge:'/icon-192.png',
     body:String(data.body||'You have a new business update.'),data:{url:data.url||'/dashboard'}
   }));
 });

@@ -1,4 +1,4 @@
-import {catalogueImage,publicCatalogue} from '@/lib/catalogue';
+import {catalogueImage,publicCatalogue,serviceDirectory} from '@/lib/catalogue';
 import {publicLink} from '@/lib/public-links.js';
 import {NextResponse,after} from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -91,7 +91,7 @@ async function backfillDirectory(){
 }
 async function bizBySlug(slug){const id=await get(`slugs/${String(slug).toLowerCase()}`);return id?get(`businesses/${id}`):null}
 const publicBiz=async b=>({name:b.name,slug:b.slug,logo:b.logo||'',cover:b.cover||'',description:b.description||'',category:b.category||'',address:b.address||'',phone:b.phone||'',email:b.email||'',website:publicLink(b.website),socials:{instagram:publicLink(b.socials?.instagram,'instagram'),facebook:publicLink(b.socials?.facebook,'facebook')},hours:b.hours,policies:b.policies||'',paymentInfo:b.paymentInfo||'',paymentMethods:b.paymentMethods||{},onlinePayments:!!b.paymentGateway?.enabled,
-  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',...await publicCatalogue(b.id),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
+  open:isActive(b),aiEnabled:b.ai?.enabled!==false,aiName:b.ai?.name||'Assistant',...await publicCatalogue(b.id,b.description),reviews:(await list(`reviews/${b.id}`)).filter(r=>r.status==='approved').sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,30)});
 
 
 
@@ -472,7 +472,7 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
       conv.mode='human';conv.needsAttention=true;reply='The automated assistant is unavailable right now. Your message has been saved for the business team.';
       if(!conv.limitNoticeSent){await notify(b,'escalation','Daily AI limit reached',`The daily automated assistant limit was reached. Latest message: ${text.slice(0,300)}`);conv.limitNoticeSent=true;}
     }else{
-    const services=(await list(`services/${b.id}`)).filter(s=>s.active!==false);
+    const {services,profileServices}=await serviceDirectory(b.id,b.description);
     const asksForAnotherBooking=/\b(another|additional|one more|new appointment|second appointment|autre rendez-vous|un autre rendez-vous)\b/i.test(text);
     if(conv.bookingId&&/\b(book|booking|reserve|reservation|appointment|rendez-?vous|réserver|réservation|rdv)\b/i.test(text)&&!asksForAnotherBooking){
       const existing=await get(`bookings/${b.id}/${conv.bookingId}`);
@@ -482,7 +482,7 @@ R('POST','public/:slug/chat',null,async({p,body,ip})=>{
       }
     }
     if(!reply){
-      const out=await runAssistant(b,services,hist,text); reply=out.reply; fastReply=!!out.fast;
+      const out=await runAssistant({...b,profileServices},services,hist,text); reply=out.reply; fastReply=!!out.fast;
       if(out.booking){
         const booked=out.booking;
         conv.bookingId=booked.id;
@@ -749,7 +749,11 @@ sup('POST','super/businesses/:id',async({p,body,user})=>{
   if(body.revokeVerification===true){patch.verified=false;patch.verifiedAt=null;patch.verifiedBy=null;}
   if(body.addMonths!==undefined){const months=Number(body.addMonths);if(!Number.isInteger(months)||months<1||months>120)return ERR('Paid months must be between 1 and 120.');patch.paidUntil=Math.max(Date.now(),b.paidUntil||0)+months*30*DAY;}
   if(body.addTrialDays!==undefined){const days=Number(body.addTrialDays);if(!Number.isInteger(days)||days<1||days>365)return ERR('Trial extension must be between 1 and 365 days.');patch.trialEndsAt=Math.max(Date.now(),b.trialEndsAt||Date.now())+days*DAY;}
-  for(const k of ['name','category','description','address','phone','email','ownerName'])if(typeof body[k]==='string'&&body[k].length<=(k==='description'?1500: k==='address'?240:160))patch[k]=body[k].trim();
+  for(const k of ['name','category','description','address','phone','email','ownerName']){
+    if(body[k]===undefined)continue;
+    if(typeof body[k]!=='string'||body[k].length>(k==='description'?1500:k==='address'?240:160))return ERR('Check the '+k+' field and try again.');
+    patch[k]=body[k].trim();
+  }
   if(body.setPaidUntil!==undefined&&Number.isFinite(Number(body.setPaidUntil)))patch.paidUntil=Math.max(0,Number(body.setPaidUntil));
   await upd(`businesses/${p.id}`,patch);await syncDirectory({...b,...patch}); await audit(user,body.approve?'business_approved':body.revokeVerification?'verification_revoked':'super_biz_update',p.id+' '+JSON.stringify(patch)); return J({ok:true});
 });
@@ -799,15 +803,48 @@ sup('POST','super/reviews/:id/status',async({p,body,user})=>{
  await audit(user,'review_moderated',p.id+' -> '+body.status);return J({ok:true});
 });
 sup('GET','super/payments',async()=>J((await list('payments')).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,1000).map(p=>({...p,businessName:undefined}))));
-sup('GET','super/settings',async()=>J((await get('platformSettings'))||{maintenance:false,publicRegistration:true,defaultTrialDays:Number(process.env.TRIAL_DAYS||7),monthlyPriceXaf:Number(process.env.PLAN_PRICE_XAF||5000),supportEmail:process.env.SUPPORT_EMAIL||''}));
+async function platformConfig(){
+  const saved=await get('platformSettings');
+  return {
+    maintenance:saved?.maintenance===true,
+    publicRegistration:saved?.publicRegistration!==false,
+    defaultTrialDays:saved?.defaultTrialDays??Number(process.env.TRIAL_DAYS||7),
+    monthlyPriceXaf:saved?.monthlyPriceXaf??Number(process.env.PLAN_PRICE_XAF||5000),
+    supportEmail:saved?.supportEmail??process.env.SUPPORT_EMAIL??''
+  };
+}
+sup('GET','super/settings',async()=>J(await platformConfig()));
 sup('POST','super/settings',async({body,user})=>{
- const current=(await get('platformSettings'))||{};const next={...current};
- if(typeof body.maintenance==='boolean')next.maintenance=body.maintenance;
- if(typeof body.publicRegistration==='boolean')next.publicRegistration=body.publicRegistration;
- if(Number.isInteger(Number(body.defaultTrialDays))&&Number(body.defaultTrialDays)>=0&&Number(body.defaultTrialDays)<=90)next.defaultTrialDays=Number(body.defaultTrialDays);
- if(Number.isInteger(Number(body.monthlyPriceXaf))&&Number(body.monthlyPriceXaf)>=0&&Number(body.monthlyPriceXaf)<=10000000)next.monthlyPriceXaf=Number(body.monthlyPriceXaf);
- if(typeof body.supportEmail==='string'&&body.supportEmail.length<=160)next.supportEmail=body.supportEmail;
- await set('platformSettings',next);await audit(user,'platform_settings_updated',JSON.stringify(next));return J(next);
+  const next=await platformConfig();
+  for(const key of ['maintenance','publicRegistration']){
+    if(body[key]===undefined)continue;
+    if(typeof body[key]!=='boolean')return ERR('Invalid platform switch.');
+    next[key]=body[key];
+  }
+  for(const [key,max,label] of [['defaultTrialDays',90,'Trial days'],['monthlyPriceXaf',10000000,'Monthly price']]){
+    const value=body[key];
+    if(value===undefined)continue;
+    if(!['string','number'].includes(typeof value)||!String(value).trim()||!Number.isInteger(Number(value))||Number(value)<0||Number(value)>max){
+      return ERR(label+' must be a whole number between 0 and '+max+'.');
+    }
+    next[key]=Number(value);
+  }
+  if(body.supportEmail!==undefined){
+    if(typeof body.supportEmail!=='string'||body.supportEmail.length>160)return ERR('Enter a valid support email.');
+    next.supportEmail=body.supportEmail.trim();
+    if(next.supportEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.supportEmail))return ERR('Enter a valid support email.');
+  }
+  // Persist the settings and their audit entry together. A failed audit cannot
+  // turn a completed settings write into an ambiguous error for the operator.
+  const record={at:Date.now(),by:user.email||'super',action:'platform_settings_updated',detail:JSON.stringify(next)};
+  const updates={};
+  for(const key of Object.keys(next)){
+    if(Object.hasOwn(body,key))updates['platformSettings/'+key]=next[key];
+  }
+  if(!Object.keys(updates).length)return ERR('Provide at least one platform setting.');
+  await db().ref().update({...updates,['audit/'+newId()]:record});
+  settingsCache={at:Date.now(),v:next};
+  return J(next);
 });
 
 // ---------- super admin: growth analytics, announcements, system status
