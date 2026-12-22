@@ -1005,7 +1005,7 @@ async function runAppointmentReminderJob(){
     const local=nowLocal(biz);
     const bookings=await list('bookings/'+biz.id);
     for(const booking of bookings){
-      if(!booking||booking.status!=='confirmed'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(booking.date||'')||!/^\\d{2}:\\d{2}$/.test(booking.time||''))continue;
+      if(!booking||booking.status!=='confirmed'||!/^\d{4}-\d{2}-\d{2}$/.test(booking.date||'')||!/^\d{2}:\d{2}$/.test(booking.time||''))continue;
       summary.checked++;
       const dayDelta=Math.round((Date.parse(booking.date+'T00:00:00Z')-Date.parse(local.date+'T00:00:00Z'))/DAY);
       const minutesUntil=dayDelta*1440+Number(booking.time.slice(0,2))*60+Number(booking.time.slice(3,5))-local.min;
