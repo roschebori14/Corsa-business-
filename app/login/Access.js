@@ -119,9 +119,10 @@ export default function Access({register}) {
       }
       const logo = file ? uploaded || await uploadImage(file) : '';
       setUploaded(logo);
-      const {info,rules,style,answer0,answer1,answer2,...business} = form;
+      const {info,rules,style,answer0,answer1,answer2,customCategory,...business} = form;
+      const category = form.category === 'Other' ? String(customCategory||'').trim() : form.category;
       const result = await api('auth/register','POST',{
-        ...business,email,password,logo,assistant:{info,rules,style,locale:lang,answers:[answer0,answer1,answer2]}
+        ...business,category,email,password,logo,assistant:{info,rules,style,locale:lang,answers:[answer0,answer1,answer2]}
       });
       setPassword('');
       setDone(result);
@@ -172,6 +173,7 @@ export default function Access({register}) {
             {file&&<button className="btn s g" type="button" onClick={()=>{setFile(null);setUploaded('');setPreview('');setError('')}}>{t('Remove logo')}</button>}
             <label>{t('Business name')}<input required maxLength={100} autoComplete="organization" {...field('businessName')} placeholder={t('e.g. Studio Lumière')}/></label>
             <label>{t('Category')}<select required {...field('category')}><option value="">{t('Choose category')}</option>{categories.map(c=><option key={c} value={c}>{t(c)}</option>)}</select></label>
+            {form.category==='Other'&&<label>{t('Your business category')}<input required maxLength={100} {...field('customCategory')} placeholder={t('Enter your business category')}/><small>{t('Describe your business in a few words.')}</small></label>}
             <label>{t('Business description')}<textarea required maxLength={1500} {...field('description')} placeholder={t('What do you offer and who do you serve?')}/></label>
           </>}
           {register && step===1 && <>
@@ -204,7 +206,7 @@ export default function Access({register}) {
           </label>)}
           {register && last && <div className="access-review">
             {[form.businessName,form.phone,form.style,'3 / 3'].map((value,i)=><button key={i} type="button" onClick={()=>goTo(i)}>
-              <span>{t(steps[i])}<strong>{i===2?t(value):value}</strong></span>{t('Edit')}
+              <span>{t(steps[i])}<strong>{i===0?[value,form.category==='Other'?form.customCategory:form.category].filter(Boolean).join(' · '):i===2?t(value):value}</strong></span>{t('Edit')}
             </button>)}
           </div>}
           {(!register || last)&&<Credentials {...{register,email,setEmail,password,setPassword}}/>}
