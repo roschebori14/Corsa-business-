@@ -22,7 +22,7 @@ import {hashAccessToken,isValidBookingId,verifyAccessToken,receiptToken,verifyRe
 import {slugifyBusinessName as slugify} from '@/lib/slug.js';
 import {dayOf,validClock,validWeekly} from '@/lib/staff.js';
 import {directoryTokens as indexWords,directoryIndexKey as indexKey,isAfterDirectoryCursor} from '@/lib/directory-index.js';
-import {webPushReady,webPushPublicKey,subscriptionId} from '@/lib/web-push.js';
+import {webPushReady,webPushPublicKey,subscriptionId,sendBusinessPush} from '@/lib/web-push.js';
 import {matchesVerifiedCustomerEmail,validCustomerRegistration,normalizeCustomerEmail} from '@/lib/customer-accounts.js';
 import {reportError} from '@/lib/monitoring.js';
 import {renderReceipt,receiptNumber} from '@/lib/receipt.js';
@@ -996,6 +996,72 @@ async function runDailyJob(){
   await set('system/lastCron',{at:Date.now(),sent,digests,warnings}).catch(()=>{});
   return {sent,digests,warnings};
 }
+// Minute-level owner reminders are isolated from daily housekeeping. The scheduler
+// may invoke this more than once, so each channel uses a per-booking idempotency claim.
+async function runAppointmentReminderJob(){
+  const now=Date.now(),summary={checked:0,reminders:0,emails:0,pushes:0,skipped:0,failed:0};
+  for(const biz of await list('businesses')){
+    if(biz.status!=='active')continue;
+    const local=nowLocal(biz);
+    const bookings=await list('bookings/'+biz.id);
+    for(const booking of bookings){
+      if(!booking||booking.status!=='confirmed'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(booking.date||'')||!/^\\d{2}:\\d{2}$/.test(booking.time||''))continue;
+      summary.checked++;
+      const dayDelta=Math.round((Date.parse(booking.date+'T00:00:00Z')-Date.parse(local.date+'T00:00:00Z'))/DAY);
+      const minutesUntil=dayDelta*1440+Number(booking.time.slice(0,2))*60+Number(booking.time.slice(3,5))-local.min;
+      const reminder=minutesUntil>0&&minutesUntil<=10?10:minutesUntil>10&&minutesUntil<=30?30:0;
+      if(!reminder)continue;
+      const statusPath='appointmentReminderStatus/'+biz.id+'/'+booking.id+'/'+reminder;
+      const claim=await db().ref(statusPath).transaction(current=>{
+        if(current?.sentAt||(current?.claimedAt&&now-Number(current.claimedAt)<120000))return;
+        return {claimedAt:now,attempts:(Number(current?.attempts)||0)+1};
+      });
+      if(!claim.committed)continue;
+      try{
+        const latest=await get('bookings/'+biz.id+'/'+booking.id);
+        if(!latest||latest.status!=='confirmed'||latest.date!==booking.date||latest.time!==booking.time){
+          await db().ref(statusPath).remove();
+          summary.skipped++;
+          continue;
+        }
+        const title=reminder===30?'Appointment in 30 minutes':'Appointment in 10 minutes';
+        const body=[latest.customerName||'A customer',latest.serviceName||'Appointment',latest.date+' at '+latest.time].join(' · ');
+        let emailSent=false,pushSent=false;
+        if(biz.notifyEmail!==false&&biz.email&&emailReady()){
+          const mail=ownerAlertEmail({title,body,dashboardUrl:appUrl()+'/dashboard'});
+          const result=await sendEmail(biz.email,mail.subject,mail.text,mail.html).catch(error=>({ok:false,reason:String(error?.message||error)}));
+          emailSent=!!result.ok;
+          if(!emailSent)console.error('Appointment reminder email failed:',biz.id,booking.id,result.reason||'unknown');
+        }
+        if(webPushReady()){
+          try{await sendBusinessPush(biz.id,title,body);pushSent=true}
+          catch(error){console.error('Appointment reminder push failed:',biz.id,booking.id,error?.message||error)}
+        }
+        if(emailSent||pushSent){
+          const notificationId='appointment-'+booking.id+'-'+reminder;
+          await set('notifications/'+biz.id+'/'+notificationId,{id:notificationId,type:'booking',title,body,read:false,createdAt:now,bookingId:booking.id});
+          await db().ref(statusPath).update({sentAt:Date.now(),emailSent,pushSent,claimedAt:null,lastError:null});
+          summary.reminders++;
+          if(emailSent)summary.emails++;
+          if(pushSent)summary.pushes++;
+        }else{
+          await db().ref(statusPath).update({claimedAt:null,lastError:'No reminder channel delivered',lastAttemptAt:Date.now()});
+          summary.failed++;
+        }
+      }catch(error){
+        await db().ref(statusPath).update({claimedAt:null,lastError:String(error?.message||error).slice(0,240),lastAttemptAt:Date.now()}).catch(()=>{});
+        summary.failed++;
+        console.error('Appointment reminder processing failed:',biz.id,booking.id,error?.message||error);
+      }
+    }
+  }
+  await set('system/lastAppointmentReminderCron',{at:Date.now(),...summary}).catch(()=>{});
+  return summary;
+}
+R('GET','cron/appointment-reminders',null,async({req})=>{
+  if(!process.env.CRON_SECRET?.trim()||req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
+  return J(await runAppointmentReminderJob());
+});
 R('GET','cron/reminders',null,async({req})=>{
   if(!process.env.CRON_SECRET?.trim()||req.headers.get('authorization')!==`Bearer ${process.env.CRON_SECRET}`)return ERR('Forbidden',403);
   return J(await runDailyJob());
