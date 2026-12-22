@@ -1,4 +1,7 @@
 export const ownerFR = {
+  'Your business category':'Catégorie de votre entreprise',
+  'Enter your business category':'Saisissez la catégorie de votre entreprise',
+  'Describe your business in a few words.':'Décrivez votre activité en quelques mots.',
   'Hello, I would like to know more about what you offer.':'Bonjour, je voudrais en savoir plus sur vos offres.',
   'Contact the business for prices and availability.':'Contactez l’établissement pour connaître les tarifs et les disponibilités.',
   'Hello, can I get the price and availability for this service?':'Bonjour, quels sont les tarifs et les disponibilités pour cette prestation ?',
