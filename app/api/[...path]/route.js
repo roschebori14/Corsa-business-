@@ -1014,7 +1014,7 @@ async function runAppointmentReminderJob(){
       const statusPath='appointmentReminderStatus/'+biz.id+'/'+booking.id+'/'+reminder;
       const claim=await db().ref(statusPath).transaction(current=>{
         if(current?.sentAt||(current?.claimedAt&&now-Number(current.claimedAt)<120000))return;
-        return {claimedAt:now,attempts:(Number(current?.attempts)||0)+1};
+        return {...(current||{}),claimedAt:now,attempts:(Number(current?.attempts)||0)+1};
       });
       if(!claim.committed)continue;
       try{
@@ -1026,15 +1026,17 @@ async function runAppointmentReminderJob(){
         }
         const title=reminder===30?'Appointment in 30 minutes':'Appointment in 10 minutes';
         const body=[latest.customerName||'A customer',latest.serviceName||'Appointment',latest.date+' at '+latest.time].join(' · ');
-        let emailSent=false,pushSent=false;
-        if(biz.notifyEmail!==false&&biz.email&&emailReady()){
+        const prior=claim.snapshot.val()||{};
+        let emailSent=!!prior.emailSentAt,pushSent=!!prior.pushSentAt;
+        if(!emailSent&&biz.notifyEmail!==false&&biz.email&&emailReady()){
           const mail=ownerAlertEmail({title,body,dashboardUrl:appUrl()+'/dashboard'});
           const result=await sendEmail(biz.email,mail.subject,mail.text,mail.html).catch(error=>({ok:false,reason:String(error?.message||error)}));
           emailSent=!!result.ok;
-          if(!emailSent)console.error('Appointment reminder email failed:',biz.id,booking.id,result.reason||'unknown');
+          if(emailSent)await db().ref(statusPath).update({emailSentAt:Date.now()});
+          else console.error('Appointment reminder email failed:',biz.id,booking.id,result.reason||'unknown');
         }
-        if(webPushReady()){
-          try{await sendBusinessPush(biz.id,title,body);pushSent=true}
+        if(!pushSent&&webPushReady()){
+          try{await sendBusinessPush(biz.id,title,body);pushSent=true;await db().ref(statusPath).update({pushSentAt:Date.now()})}
           catch(error){console.error('Appointment reminder push failed:',biz.id,booking.id,error?.message||error)}
         }
         if(emailSent||pushSent){
