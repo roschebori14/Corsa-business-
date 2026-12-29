@@ -4,7 +4,7 @@ const categories=['beauty-salon','barber','restaurant-food','hotel-accommodation
 const legalPages=['terms','privacy','cancellation','cookies'];
 
 export default async function sitemap(){
- const base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\\/+$/,'');
+ const base=(process.env.APP_URL||'https://corsa-business.vercel.app').replace(/\/+$/,'');
  const staticPages=[
   {url:base,changeFrequency:'weekly',priority:1},
   {url:base+'/fr',changeFrequency:'weekly',priority:.95},
